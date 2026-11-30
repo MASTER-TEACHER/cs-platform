@@ -211,7 +211,7 @@ async function locateBand(
   page1: HTMLCanvasElement,
   ocr: Ocr,
   matchers: Matcher[]
-): Promise<{ band: Band; text: string } | null> {
+): Promise<{ band: Band; text: string; score: number } | null> {
   const height = 0.14;
   const bands: Band[] = [];
   for (let top = 0; top + height <= 1.0001; top += 0.07) {
@@ -243,6 +243,7 @@ async function locateBand(
   return {
     band: { top: Math.max(0, band.top - 0.03), bottom: Math.min(1, band.bottom + 0.03) },
     text: texts[index],
+    score: best,
   };
 }
 
@@ -349,9 +350,16 @@ export default function BatchScanSplitter({ papers, defaultPaperId, candidateCod
       setStatus("Loading the text reader (the first time takes a little longer)...");
       ocr = await startOcr();
 
-      setStatus("Finding the candidate code on page 1...");
-      const page1 = await renderPage(pdf, 1, RENDER_SCALE);
-      const located = await locateBand(page1, ocr, matchers);
+      // Learn where the code sits from the first cover. Page 1 may be a blank sheet, a
+      // separator or a poor scan, so up to three pages are tried and a spot where the
+      // code sits beside cover wording ("Candidate number") is preferred (score >= 4).
+      let located: Awaited<ReturnType<typeof locateBand>> = null;
+      for (let n = 1; n <= Math.min(3, total); n++) {
+        setStatus(`Finding the candidate code on page ${n}...`);
+        const found = await locateBand(await renderPage(pdf, n, RENDER_SCALE), ocr, matchers);
+        if (found && (!located || found.score > located.score)) located = found;
+        if (located && located.score >= 4) break;
+      }
       if (!located) {
         throw new Error(
           "No candidate code from this exam was found on page 1. Check that page 1 is a cover sheet, " +
@@ -376,7 +384,7 @@ export default function BatchScanSplitter({ papers, defaultPaperId, candidateCod
 
       for (let n = 1; n <= total; n++) {
         if (cancelRef.current) throw new Error("Scan cancelled.");
-        const pageCanvas = n === 1 ? page1 : await renderPage(pdf, n, RENDER_SCALE);
+        const pageCanvas = await renderPage(pdf, n, RENDER_SCALE);
         const strip = crop(pageCanvas, band);
 
         const job = (async () => {
