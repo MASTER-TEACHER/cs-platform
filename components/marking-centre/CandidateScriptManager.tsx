@@ -1042,11 +1042,13 @@ export default function CandidateScriptManager({ examId, papers, candidateCodes,
           <p className="text-sm">Status: <strong>{review.stale ? "STALE - source changed" : review.status}</strong> · Revision {review.revision} {review.total !== undefined ? `· Total ${review.total}` : ""}</p>
           {(() => {
             const checkIds = new Set(panelFlags.filter(isCheckFlag).map(f => f.questionId));
-            const needs = review.marks.filter(m => checkIds.has(m.questionId) || checkIds.has("*")).length;
-            return <label className="flex items-start gap-2 rounded bg-indigo-50 p-2 text-sm"><input type="checkbox" className="mt-1" checked={focusReview} onChange={e => setFocusReview(e.target.checked)} /><span><strong>Focus on questions to check</strong> ({needs} of {review.marks.length}). Routine questions are folded: open any of them to check or change the mark.</span></label>;
+            const needs = review.marks.filter(m => checkIds.has(m.questionId)).length;
+            const whole = panelFlags.filter(f => f.questionId === "*" && isCheckFlag(f));
+            return <>{whole.length > 0 && <div className="rounded border-2 border-amber-400 bg-amber-50 p-2 text-sm"><strong>Whole-script warning:</strong> {whole.map(f => f.detail).join(" · ")} <span className="text-xs">(about where answers are written, not one question; approving this script after reading it resolves it)</span></div>}<label className="flex items-start gap-2 rounded bg-indigo-50 p-2 text-sm"><input type="checkbox" className="mt-1" checked={focusReview} onChange={e => setFocusReview(e.target.checked)} /><span><strong>Focus on questions to check</strong> ({needs} of {review.marks.length}). Routine questions are folded: open any of them to check or change the mark.</span></label></>;
           })()}
           {review.marks.map((mark, index) => {
-            const checks = panelFlags.filter(flag => (flag.questionId === mark.questionId || flag.questionId === "*") && isCheckFlag(flag));
+            // Whole-script warnings are shown once at the top, not on every question.
+            const checks = panelFlags.filter(flag => flag.questionId === mark.questionId && isCheckFlag(flag));
             const max = preview.approvedQuestions.find(q => q.id === mark.questionId)?.maxMarks;
             const body = <>
             <div className="flex flex-wrap items-center gap-2">
@@ -1070,7 +1072,7 @@ export default function CandidateScriptManager({ examId, papers, candidateCodes,
             <label className="block text-sm">Teacher justification (required for changed marks or credit without an answer before approval)
               <textarea className="mt-1 w-full rounded border p-2 text-sm" rows={2} value={mark.teacherJustification ?? ""} disabled={review.status === "approved" || review.stale || reviewBusy} placeholder="Explain the evidence supporting a mark override" onChange={e => setReview(old => old ? { ...old, marks: old.marks.map((m, i) => i === index ? { ...m, teacherJustification: e.target.value } : m) } : old)}/>
             </label>
-            {panelFlags.filter(flag => flag.questionId === mark.questionId || flag.questionId === "*").map((flag, flagIndex) => <p key={`${flag.code}_${flagIndex}`} className={`rounded p-2 text-xs ${isCheckFlag(flag) ? "bg-amber-50 text-amber-900" : "bg-slate-50 text-slate-600"}`}>{isCheckFlag(flag) ? "Check" : "For information"} ({flagLabel(flag)}): {flag.detail}</p>)}
+            {panelFlags.filter(flag => flag.questionId === mark.questionId).map((flag, flagIndex) => <p key={`${flag.code}_${flagIndex}`} className={`rounded p-2 text-xs ${isCheckFlag(flag) ? "bg-amber-50 text-amber-900" : "bg-slate-50 text-slate-600"}`}>{isCheckFlag(flag) ? "Check" : "For information"} ({flagLabel(flag)}): {flag.detail}</p>)}
             <p className="text-xs text-slate-600">Evidence: {mark.evidence || "Not supplied"} · Confidence: {mark.confidence}{mark.needsReview ? " · Requires review" : ""}</p>
             </>;
             if (focusReview && checks.length === 0) return <details key={mark.questionId} className="rounded border p-2"><summary className="cursor-pointer text-sm">Question {mark.questionId} · {mark.awardedMarks}/{max} · <span className="text-slate-600">{(mark.feedback || "").slice(0, 110)}{(mark.feedback || "").length > 110 ? "…" : ""}</span></summary><div className="mt-2 space-y-2">{body}</div></details>;

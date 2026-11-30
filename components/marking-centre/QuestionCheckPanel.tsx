@@ -5,6 +5,7 @@ import { announceActivity } from "@/components/auth/IdleSessionGuard";
 
 type Summary = { questionId: string; scripts: number; maxMarks: number };
 type AnyQuestion = { questionId: string; maxMarks: number; checked: number; open: number };
+type WholeScript = { candidateCode: string; revision: number; warnings: string[] };
 type Item = {
   candidateCode: string; revision: number; answerText: string; awardedMarks: number; aiMarks: number;
   feedback: string; improvementGuidance: string; evidence: string; checked: boolean; needsCheck: boolean; reasons: string[];
@@ -30,6 +31,8 @@ export default function QuestionCheckPanel({ endpoint, paperIds, getToken, onSav
   const [paperId, setPaperId] = useState(paperIds[0] ?? "");
   const [summary, setSummary] = useState<Summary[] | null>(null);
   const [allQuestions, setAllQuestions] = useState<AnyQuestion[]>([]);
+  const [wholeScript, setWholeScript] = useState<WholeScript[]>([]);
+  const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [detail, setDetail] = useState<Detail | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
   const [busy, setBusy] = useState(false);
@@ -54,6 +57,8 @@ export default function QuestionCheckPanel({ endpoint, paperIds, getToken, onSav
       const data = await call(`${endpoint}/by-question?${new URLSearchParams({ paperId: paper })}`);
       setSummary(data.questions);
       setAllQuestions(Array.isArray(data.all) ? data.all : []);
+      setWholeScript(Array.isArray(data.wholeScript) ? data.wholeScript : []);
+      setTicked({});
       setDetail(null);
     } catch (e) { setError(e instanceof Error ? e.message : "Unable to load."); }
     finally { setBusy(false); }
@@ -121,6 +126,20 @@ export default function QuestionCheckPanel({ endpoint, paperIds, getToken, onSav
     return () => window.removeEventListener("keydown", onKey);
   });
 
+  async function acknowledge() {
+    const chosen = wholeScript.filter(w => ticked[w.candidateCode]);
+    if (!chosen.length) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const data = await call(`${endpoint}/by-question`, { method: "POST", body: JSON.stringify({ paperId, acknowledge: chosen.map(w => ({ candidateCode: w.candidateCode, expectedRevision: w.revision })) }) });
+      const failed = (data.outcomes as { candidateCode: string; saved: boolean; reason?: string }[]).filter(o => !o.saved);
+      setMessage(`Whole-script warnings reviewed on ${data.saved} script(s).${failed.length ? ` Not saved: ${failed.map(f => `${f.candidateCode} (${f.reason})`).join("; ")}.` : ""}`);
+      await onSaved();
+      await loadSummary();
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to save."); }
+    finally { setBusy(false); }
+  }
+
   async function save() {
     if (!detail) return;
     setBusy(true); setError(""); setMessage("");
@@ -160,8 +179,25 @@ export default function QuestionCheckPanel({ endpoint, paperIds, getToken, onSav
         </button>
       </div>
 
+      {summary && !detail && wholeScript.length > 0 && (
+        <div className="space-y-2 rounded border-2 border-amber-400 bg-amber-50 p-2 text-sm">
+          <p className="font-semibold">Whole-script warnings ({wholeScript.length} script(s))</p>
+          <p className="text-xs">These are about where answers are written (for example extra pages or answers out of order), not one question. Read each, look at the script if needed, tick it and save.</p>
+          {wholeScript.map(w => (
+            <label key={w.candidateCode} className="flex items-start gap-2 rounded bg-white p-2 text-xs">
+              <input type="checkbox" className="mt-1" checked={Boolean(ticked[w.candidateCode])} onChange={e => setTicked(old => ({ ...old, [w.candidateCode]: e.target.checked }))} />
+              <span><strong>{w.candidateCode}</strong>: {w.warnings.join(" · ")}{" "}
+                <button type="button" className="text-indigo-700 underline" onClick={e => { e.preventDefault(); openScript(paperId, w.candidateCode); }}>Open script</button></span>
+            </label>
+          ))}
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="rounded border px-3 py-1 text-xs" onClick={() => setTicked(Object.fromEntries(wholeScript.map(w => [w.candidateCode, true])))}>Tick all</button>
+            <button type="button" className="rounded bg-indigo-700 px-3 py-1 text-xs text-white disabled:opacity-50" disabled={busy || !wholeScript.some(w => ticked[w.candidateCode])} onClick={() => void acknowledge()}>Save: warnings reviewed</button>
+          </div>
+        </div>
+      )}
       {summary && !detail && (summary.length === 0
-        ? <p className="rounded bg-emerald-50 p-2 text-sm text-emerald-900">Nothing left to check on this paper. Use sample moderation (or approve individually) to finish.</p>
+        ? <p className="rounded bg-emerald-50 p-2 text-sm text-emerald-900">{wholeScript.length ? "No individual questions left to check. Review the whole-script warnings above, then use sample moderation." : "Nothing left to check on this paper. Use sample moderation (or approve individually) to finish."}</p>
         : <div className="flex flex-wrap gap-2">{summary.map(q => (
             <button key={q.questionId} type="button" className="rounded border border-amber-400 bg-amber-50 px-3 py-1 text-sm" disabled={busy} onClick={() => void openQuestion(q.questionId)}>
               Q{q.questionId} <span className="text-xs text-slate-600">· {q.scripts} script(s) · {q.maxMarks} mark(s)</span>

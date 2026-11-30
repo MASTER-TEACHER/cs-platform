@@ -56,11 +56,17 @@ export async function GET(request: Request, context: Context) {
       for (const review of open) {
         for (const id of new Set(flagsFor(review).filter(f => f.tier === "check" && f.questionId !== "*").map(f => f.questionId))) counts.set(id, (counts.get(id) ?? 0) + 1);
       }
+      // Whole-script warnings (e.g. answers on extra pages) cannot be checked per question:
+      // they are listed per script for the teacher to read and tick off.
+      const wholeScript = open.map(review => ({
+        candidateCode: String(review.candidateCode), revision: Number(review.revision) || 0,
+        warnings: flagsFor(review).filter(f => f.questionId === "*" && f.tier === "check").map(f => f.detail),
+      })).filter(w => w.warnings.length).sort((a, b) => a.candidateCode.localeCompare(b.candidateCode));
       const order = new Map(questions.map((q, i) => [q.id, i]));
       // Any question can be checked across all scripts; how many already have it checked is shown.
       const all = questions.map(q => ({ questionId: q.id, maxMarks: q.maxMarks, checked: open.filter(r => Array.isArray(r.checkedQuestions) && (r.checkedQuestions as string[]).includes(q.id)).length, open: open.length }));
       return NextResponse.json({ questions: [...counts.entries()].map(([id, scripts]) => ({ questionId: id, scripts, maxMarks: questions.find(q => q.id === id)?.maxMarks ?? 0 }))
-        .sort((a, b) => (order.get(a.questionId) ?? 999) - (order.get(b.questionId) ?? 999)), all }, { headers });
+        .sort((a, b) => (order.get(a.questionId) ?? 999) - (order.get(b.questionId) ?? 999)), all, wholeScript }, { headers });
     }
 
     if (!safe(questionId, QUESTION)) throw new Error("CENTRE_NOT_FOUND");
@@ -92,7 +98,32 @@ type Decision = { candidateCode: string; expectedRevision: number; awardedMarks:
 export async function POST(request: Request, context: Context) {
   try {
     const { actor, ref } = await load(request, context);
-    const body = await request.json() as { paperId?: string; questionId?: string; decisions?: Decision[] };
+    const body = await request.json() as { paperId?: string; questionId?: string; decisions?: Decision[]; acknowledge?: { candidateCode: string; expectedRevision: number }[] };
+
+    // Tick off whole-script warnings: recorded as "*" in the script's checked questions.
+    if (Array.isArray(body.acknowledge)) {
+      if (!safe(body.paperId, PAPER) || body.acknowledge.length < 1 || body.acknowledge.length > 60 ||
+        body.acknowledge.some(a => !safe(a?.candidateCode, CODE) || !Number.isInteger(a.expectedRevision))) {
+        return NextResponse.json({ error: "Invalid request." }, { status: 400, headers });
+      }
+      const outcomes: { candidateCode: string; saved: boolean; reason?: string }[] = [];
+      for (const item of body.acknowledge) {
+        try {
+          const reviewRef = ref.collection("markingReviews").doc(`${body.paperId}_${item.candidateCode}`);
+          await ref.firestore.runTransaction(async tx => {
+            const data = (await tx.get(reviewRef)).data();
+            if (!data || !OPEN.includes(data.status) || data.revision !== item.expectedRevision) throw new Error("Stale: reload the list");
+            tx.update(reviewRef, { checkedQuestions: FieldValue.arrayUnion("*"), revision: data.revision + 1, status: "reviewing", updatedAt: FieldValue.serverTimestamp() });
+            tx.set(reviewRef.collection("audit").doc(), { action: "whole_script_warning_reviewed", actorId: actor.uid, at: FieldValue.serverTimestamp(), revision: data.revision + 1 });
+          });
+          outcomes.push({ candidateCode: item.candidateCode, saved: true });
+        } catch (error) {
+          outcomes.push({ candidateCode: item.candidateCode, saved: false, reason: error instanceof Error ? error.message.slice(0, 120) : "Not saved" });
+        }
+      }
+      return NextResponse.json({ outcomes, saved: outcomes.filter(o => o.saved).length }, { headers });
+    }
+
     if (!safe(body.paperId, PAPER) || !safe(body.questionId, QUESTION) || !Array.isArray(body.decisions) || body.decisions.length < 1 || body.decisions.length > 60 ||
       body.decisions.some(d => !safe(d?.candidateCode, CODE) || !Number.isInteger(d.expectedRevision) || !Number.isInteger(d.awardedMarks) ||
         (d.reason !== undefined && (typeof d.reason !== "string" || d.reason.length > 1500)) || (d.feedback !== undefined && (typeof d.feedback !== "string" || d.feedback.length > 3000)))) {
