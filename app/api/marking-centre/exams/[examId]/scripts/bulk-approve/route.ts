@@ -67,7 +67,10 @@ export async function POST(request: Request, context: Context) {
             if (!onlyCheckedChanges(marks, data.originalProposalMarks, checked)) throw new Error("Teacher override requires individual approval");
           } else if (flags.length && !withFlags) throw new Error("Unresolved quality flags");
           // Never bulk-approve credit for a blank answer, or unsupported claims of working, even with flags acknowledged.
-          if (marks.some(m => (isExplicitNonAnswer(m.answerText) && m.awardedMarks > 0) ||
+          // Exception (sample moderation): the teacher checked that question against the script in
+          // Check by question, e.g. an answer the AI did not attach (written elsewhere on the script).
+          const seen: string[] = sampleMode && Array.isArray(data.checkedQuestions) ? data.checkedQuestions : [];
+          if (marks.filter(m => !seen.includes(m.questionId)).some(m => (isExplicitNonAnswer(m.answerText) && m.awardedMarks > 0) ||
             unsupportedWorkingClaim(m.answerText, [m.feedback, m.evidence, m.improvementGuidance ?? ""].join(" ")))) throw new Error("Manual review required");
           if (!withFlags && !sampleMode && marks.some(m => m.confidence !== "high" || m.needsReview || (isExplicitNonAnswer(m.answerText) && m.awardedMarks > 0) ||
             unsupportedWorkingClaim(m.answerText, [m.feedback, m.evidence, m.improvementGuidance ?? ""].join(" ")) ||
