@@ -845,12 +845,13 @@ export default function CandidateScriptManager({ examId, papers, candidateCodes,
       const anchor = document.createElement("a"); anchor.href = url; anchor.download = `CSMaster-${examId}-results.csv`; anchor.click(); URL.revokeObjectURL(url);
     } catch (error) { setResultsError(error instanceof Error ? error.message : "Export failed."); }
   }
-  async function downloadReport(format: "detailed-csv" | "xlsx" | "qla-xlsx" | "pdf" | "pdf-all", selectedCode?: string) {
+  async function downloadReport(format: "detailed-csv" | "xlsx" | "qla-xlsx" | "pdf" | "pdf-all", selectedCode?: string, print?: "single") {
     if (!user) return;
     setResultsError("");
     try {
       const query = new URLSearchParams({ format });
       if (selectedCode) query.set("candidateCode", selectedCode);
+      if (print) query.set("print", print);
       const response = await fetch(`/api/marking-centre/exams/${examId}/reports?${query}`, {
         headers: { Authorization: `Bearer ${await user.getIdToken()}` }, cache: "no-store"
       });
@@ -1124,7 +1125,7 @@ export default function CandidateScriptManager({ examId, papers, candidateCodes,
     <div className="space-y-3 rounded-lg border p-4">
       <h3 className="text-lg font-semibold">Exam results and grade boundaries</h3>
       <p className="text-sm text-slate-600">Only approved paper marks contribute to complete results. Generate editable internal estimates for GCSE or A Level, or enter verified official boundaries.</p>
-      <div className="flex flex-wrap gap-2"><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void loadResults()}>Load exam results</button>{results && <button type="button" className="rounded bg-indigo-700 px-3 py-2 text-sm text-white" onClick={() => void downloadResults()}>Export CSV for Excel</button>}{results && <><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("detailed-csv")}>Detailed feedback CSV</button><button type="button" className="rounded bg-indigo-700 px-3 py-2 text-sm text-white" onClick={() => void downloadReport("xlsx")}>Excel analysis workbook</button><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("qla-xlsx")}>Subject QLA workbook</button><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("pdf-all")}>All candidate PDF reports</button></>}</div>
+      <div className="flex flex-wrap gap-2"><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void loadResults()}>Load exam results</button>{results && <button type="button" className="rounded bg-indigo-700 px-3 py-2 text-sm text-white" onClick={() => void downloadResults()}>Export CSV for Excel</button>}{results && <><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("detailed-csv")}>Detailed feedback CSV</button><button type="button" className="rounded bg-indigo-700 px-3 py-2 text-sm text-white" onClick={() => void downloadReport("xlsx")}>Excel analysis workbook</button><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("qla-xlsx")}>Subject QLA workbook</button><button type="button" className="rounded border px-3 py-2 text-sm" title="Each student's report starts on a new sheet, ready to separate" onClick={() => void downloadReport("pdf-all")}>All PDF reports (double-sided printing)</button><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("pdf-all", undefined, "single")}>All PDF reports (single-sided)</button></>}</div>
       {resultsMessage && <p role="status" className="rounded bg-green-50 p-2 text-sm text-green-800">{resultsMessage}</p>}
       {resultsError && <p role="alert" className="text-sm text-red-700">{resultsError}</p>}
       {results && <div className="space-y-3">

@@ -6,7 +6,7 @@
 // buildQlaModel() is pure (no libraries) so its layout and formulas can be tested;
 // writeQlaWorkbook() turns the model into an .xlsx with ExcelJS.
 
-export type QlaQuestion = { id: string; maxMarks: number; topic?: string };
+export type QlaQuestion = { id: string; maxMarks: number; topic?: string; heading?: string };
 export type QlaPaper = { id: string; title: string; questions: QlaQuestion[] };
 export type QlaCandidate = { code: string; scores: Record<string, Record<string, number> | null> };
 export type QlaInput = {
@@ -18,7 +18,7 @@ export type QlaInput = {
   boundarySource: string;
 };
 
-export type Style = "title" | "note" | "header" | "topic" | "max" | "input" | "label" | "bold" | "warn";
+export type Style = "title" | "note" | "header" | "qhead" | "topic" | "max" | "input" | "label" | "bold" | "warn";
 export type Cell = { v?: string | number; f?: string; s?: Style; fmt?: string };
 export type Rule = { formula: string; fill: string; font?: string };
 export type QlaSheet = {
@@ -136,7 +136,8 @@ export function buildQlaModel(input: QlaInput): { sheets: QlaSheet[]; working: b
     paper.questions.forEach((q, i) => {
       const c = col(qStart + i);
       s.cells[`${c}3`] = { v: q.topic || "Unmapped", s: "topic" };
-      s.cells[`${c}4`] = { v: q.id, s: "header" };
+      // Question number plus a short heading, rotated to fit narrow columns.
+      s.cells[`${c}4`] = { v: q.heading ? `${q.id}: ${q.heading}` : q.id, s: "qhead" };
       s.cells[`${c}5`] = { v: q.maxMarks, s: "max" };
       s.widths[qStart + i] = 8;
     });
@@ -268,6 +269,9 @@ export function buildQlaModel(input: QlaInput): { sheets: QlaSheet[]; working: b
   });
   sheets.push(co);
 
+  // ---------- Insights & intervention (snapshot at export) ----------
+  sheets.push(insightsSheet(input, papers, grades));
+
   // ---------- About ----------
   const about: QlaSheet = { name: "About this workbook", cells: {}, widths: { 1: 24, 2: 100 }, merges: [], rules: [] };
   [
@@ -275,7 +279,8 @@ export function buildQlaModel(input: QlaInput): { sheets: QlaSheet[]; working: b
     ["Marks", "Teacher-approved marks only. Scripts not yet approved show as Pending and are left out of averages."],
     ["Grades", working ? "WORKING boundaries, not official: edit them on the Grade Boundaries sheet." : `Boundaries: ${input.boundarySource || "saved in CS Master"}.`],
     ["RAG", "Green 70%+, Amber 50–69%, Red below 50%. Question cells are shaded by the share of that question's marks gained."],
-    ["Topics", "Question topics come from CS Master's topic mapping; unmapped questions are grouped as 'Unmapped'."],
+    ["Topics", "Question topics come from CS Master's topic mapping; unmapped questions are grouped as 'Unmapped'. Question headings are short AI summaries of each question."],
+    ["Insights", "The Insights & intervention sheet is a snapshot when the workbook was downloaded: it does not recalculate if you edit marks. Download again for updated insights."],
     ["Privacy", "Anonymous candidate codes only. You may add names in the notes column on your own computer; do not upload them back to CS Master."],
   ].forEach(([k, v], i) => { about.cells[`A${i + 1}`] = { v: k, s: "bold" }; about.cells[`B${i + 1}`] = { v }; });
   sheets.push(about);
@@ -295,6 +300,7 @@ export async function writeQlaWorkbook(model: { sheets: QlaSheet[] }, ExcelJS: a
     title: c => { c.font = { bold: true, size: 14, color: { argb: "FF1F2937" } }; },
     note: c => { c.font = { italic: true, size: 9, color: { argb: "FF475569" } }; c.alignment = { wrapText: true, vertical: "top" }; },
     warn: c => { c.font = { bold: true, size: 10, color: { argb: "FF9C0006" } }; c.fill = fill("FFF2CC"); c.alignment = { wrapText: true }; },
+    qhead: c => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = fill("3730A3"); c.alignment = { wrapText: true, textRotation: 90, vertical: "bottom", horizontal: "center" }; },
     header: c => { c.font = { bold: true, color: { argb: "FFFFFFFF" } }; c.fill = fill("3730A3"); c.alignment = { wrapText: true, vertical: "middle", horizontal: "center" }; },
     topic: c => { c.font = { italic: true, size: 9, color: { argb: "FF3730A3" } }; c.fill = fill("E0E7FF"); c.alignment = { wrapText: true, textRotation: 90, vertical: "bottom", horizontal: "center" }; },
     max: c => { c.font = { bold: true }; c.fill = fill("E5E7EB"); },
@@ -324,11 +330,155 @@ export async function writeQlaWorkbook(model: { sheets: QlaSheet[] }, ExcelJS: a
       });
     }
     // Tall topic row on QLA sheets.
-    if (s.cells.H3?.s === "topic") ws.getRow(3).height = 90;
+    if (s.cells.H3?.s === "topic") { ws.getRow(3).height = 90; ws.getRow(4).height = 120; }
   }
   const bytes = await wb.xlsx.writeBuffer();
   // Copy into a plain ArrayBuffer-backed array: Response() only accepts that type.
   const out = new Uint8Array(bytes.byteLength);
   out.set(new Uint8Array(bytes));
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Insights & intervention: ranked question performance, strongest/weakest
+// questions and topics, intervention groups and per-student flags.
+
+const priority = (pct: number) => (pct < 0.5 ? "High" : pct < 0.7 ? "Medium" : "Secure");
+const pctText = (n: number) => `${Math.round(n * 100)}%`;
+
+function insightsSheet(input: QlaInput, papers: QlaPaper[], grades: { grade: string; minimum: number }[]): QlaSheet {
+  const s: QlaSheet = { name: "Insights & intervention", cells: {}, widths: { 1: 14, 2: 12, 3: 34, 4: 24, 5: 8, 6: 10, 7: 10, 8: 10, 9: 10, 10: 11, 11: 60 }, merges: [], rules: [] };
+  const multi = papers.length > 1;
+  type Stat = { paper: string; id: string; heading: string; topic: string; max: number; avg: number; pct: number; full: number; zero: number; below: string[]; n: number };
+  const stats: Stat[] = [];
+  for (const p of papers) for (const q of p.questions) {
+    const marks = input.candidates.map(c => ({ code: c.code, v: c.scores[p.id]?.[q.id] })).filter((m): m is { code: string; v: number } => typeof m.v === "number");
+    if (!marks.length) continue;
+    const avg = marks.reduce((n, m) => n + m.v, 0) / marks.length;
+    stats.push({
+      paper: p.title, id: q.id, heading: q.heading ?? "", topic: q.topic || "Unmapped", max: q.maxMarks, avg, pct: q.maxMarks ? avg / q.maxMarks : 0,
+      full: marks.filter(m => m.v >= q.maxMarks).length, zero: marks.filter(m => m.v === 0).length,
+      below: marks.filter(m => m.v / q.maxMarks < 0.5).map(m => m.code), n: marks.length,
+    });
+  }
+  let r = 1;
+  const put = (ref: string, cell: Cell) => { s.cells[ref] = cell; };
+  put(`A${r}`, { v: `${input.examTitle} – Insights & intervention`, s: "title" }); s.merges.push(`A${r}:K${r}`); r++;
+  put(`A${r}`, { v: "Snapshot when downloaded (approved marks only). Use it to plan re-teaching, revision and intervention groups. Download again after approving more scripts.", s: "note" }); s.merges.push(`A${r}:K${r}`); r += 2;
+  if (!stats.length) { put(`A${r}`, { v: "No approved marks yet." }); return s; }
+  const label = (st: Stat) => `${multi ? `${st.paper} ` : ""}Q${st.id}${st.heading ? ` – ${st.heading}` : ""}`;
+  const ranked = [...stats].sort((a, b) => a.pct - b.pct || b.max - a.max);
+  const k = Math.min(5, Math.ceil(ranked.length / 3));
+
+  // Headline: weakest and strongest questions.
+  const callout = (title: string, list: Stat[], fillColour: string, fontColour: string) => {
+    put(`A${r}`, { v: title, s: "header" }); s.merges.push(`A${r}:K${r}`); r++;
+    const start = r;
+    list.forEach(st => {
+      put(`A${r}`, { v: st.pct, fmt: "0%", s: "bold" });
+      put(`B${r}`, { v: `${label(st)}  (class average ${Math.round(st.avg * 10) / 10}/${st.max}; ${st.zero} scored 0)` }); s.merges.push(`B${r}:K${r}`); r++;
+    });
+    s.rules.push({ range: `A${start}:A${r - 1}`, rules: [{ formula: "TRUE", fill: fillColour, font: fontColour }] });
+    r++;
+  };
+  callout("Lowest-scoring questions (re-teach first)", ranked.slice(0, k), RED, RED_TEXT);
+  callout("Highest-scoring questions (secure)", [...ranked].reverse().slice(0, k), GREEN, GREEN_TEXT);
+
+  // All questions ranked.
+  put(`A${r}`, { v: "All questions, lowest success first", s: "title" }); r++;
+  ["Paper", "Question", "Heading", "Topic", "Max", "Class avg", "Success", "Full marks", "Scored 0", "Priority", "Below 50% (candidates)"].forEach((h, i) => put(`${col(i + 1)}${r}`, { v: h, s: "header" }));
+  r++;
+  const tableStart = r;
+  for (const st of ranked) {
+    put(`A${r}`, { v: st.paper }); put(`B${r}`, { v: st.id, s: "bold" }); put(`C${r}`, { v: st.heading }); put(`D${r}`, { v: st.topic });
+    put(`E${r}`, { v: st.max }); put(`F${r}`, { v: Math.round(st.avg * 100) / 100 }); put(`G${r}`, { v: st.pct, fmt: "0%" });
+    put(`H${r}`, { v: `${st.full}/${st.n}` }); put(`I${r}`, { v: `${st.zero}/${st.n}` }); put(`J${r}`, { v: priority(st.pct) });
+    put(`K${r}`, { v: st.below.join(", ") || "—" });
+    r++;
+  }
+  const tableEnd = r - 1;
+  s.rules.push({ range: `G${tableStart}:G${tableEnd}`, rules: [
+    { formula: `G${tableStart}>=0.7`, fill: GREEN, font: GREEN_TEXT },
+    { formula: `G${tableStart}>=0.5`, fill: AMBER, font: AMBER_TEXT },
+    { formula: "TRUE", fill: RED, font: RED_TEXT },
+  ] });
+  s.rules.push({ range: `J${tableStart}:J${tableEnd}`, rules: [
+    { formula: `$J${tableStart}="Secure"`, fill: GREEN, font: GREEN_TEXT },
+    { formula: `$J${tableStart}="Medium"`, fill: AMBER, font: AMBER_TEXT },
+    { formula: `$J${tableStart}="High"`, fill: RED, font: RED_TEXT },
+  ] });
+  r++;
+
+  // Topics across all papers.
+  const topics = new Map<string, { avail: number; got: number; n: number; qs: string[] }>();
+  for (const st of stats) {
+    const t = topics.get(st.topic) ?? { avail: 0, got: 0, n: 0, qs: [] };
+    t.avail += st.max * st.n; t.got += st.avg * st.n; t.qs.push(`${multi ? `${st.paper} ` : ""}${st.id}`);
+    topics.set(st.topic, t);
+  }
+  put(`A${r}`, { v: "Topics, weakest first", s: "title" }); r++;
+  ["Topic", "Success", "Priority", "Questions"].forEach((h, i) => put(`${col(i + 1)}${r}`, { v: h, s: "header" }));
+  r++;
+  const topicStart = r;
+  [...topics.entries()].map(([t, v]) => ({ t, pct: v.avail ? v.got / v.avail : 0, qs: v.qs }))
+    .sort((a, b) => a.pct - b.pct)
+    .forEach(t => { put(`A${r}`, { v: t.t, s: "bold" }); put(`B${r}`, { v: t.pct, fmt: "0%" }); put(`C${r}`, { v: priority(t.pct) }); put(`D${r}`, { v: t.qs.join(", ") }); s.merges.push(`D${r}:K${r}`); r++; });
+  s.rules.push({ range: `C${topicStart}:C${r - 1}`, rules: [
+    { formula: `$C${topicStart}="Secure"`, fill: GREEN, font: GREEN_TEXT },
+    { formula: `$C${topicStart}="Medium"`, fill: AMBER, font: AMBER_TEXT },
+    { formula: `$C${topicStart}="High"`, fill: RED, font: RED_TEXT },
+  ] });
+  r++;
+
+  // Intervention groups for the weakest questions.
+  put(`A${r}`, { v: "Intervention groups (below 50% on the lowest-scoring questions)", s: "title" }); r++;
+  for (const st of ranked.slice(0, k)) {
+    put(`A${r}`, { v: label(st), s: "bold" }); s.merges.push(`A${r}:D${r}`);
+    put(`E${r}`, { v: `${st.below.length} candidate(s): ${st.below.join(", ") || "none"}` }); s.merges.push(`E${r}:K${r}`); r++;
+  }
+  r++;
+
+  // Students: combined %, weakest/strongest topic, near next grade.
+  const totalMax = papers.reduce((n, p) => n + p.questions.reduce((m, q) => m + q.maxMarks, 0), 0);
+  const ladder = [...grades].sort((a, b) => b.minimum - a.minimum);
+  put(`A${r}`, { v: "Students", s: "title" }); r++;
+  ["Candidate", "Combined", "%", "Grade", "To next grade", "Flag", "Weakest topic", "Strongest topic", "Questions on 0"].forEach((h, i) => put(`${col(i + 1)}${r}`, { v: h, s: "header" }));
+  r++;
+  const studentStart = r;
+  const rows = input.candidates.map(c => {
+    const complete = papers.every(p => c.scores[p.id]);
+    const total = complete ? papers.reduce((n, p) => n + Object.values(c.scores[p.id] ?? {}).reduce((m, v) => m + v, 0), 0) : null;
+    const topicPct = new Map<string, { got: number; max: number }>();
+    let zeros = 0;
+    for (const p of papers) for (const q of p.questions) {
+      const v = c.scores[p.id]?.[q.id];
+      if (typeof v !== "number") continue;
+      if (v === 0) zeros++;
+      const t = topicPct.get(q.topic || "Unmapped") ?? { got: 0, max: 0 };
+      t.got += v; t.max += q.maxMarks; topicPct.set(q.topic || "Unmapped", t);
+    }
+    const tp = [...topicPct.entries()].map(([t, v]) => ({ t, pct: v.max ? v.got / v.max : 0 })).sort((a, b) => a.pct - b.pct);
+    const above = total === null ? [] : ladder.filter(g => g.minimum > total);
+    const grade = total === null ? "" : (ladder.find(g => total >= g.minimum)?.grade ?? "U");
+    const toNext = total === null || !above.length ? null : above[above.length - 1].minimum - total;
+    const pct = total === null ? null : total / (totalMax || 1);
+    const flag = total === null ? "Pending" : pct! < 0.5 ? "At risk" : toNext !== null && toNext <= 3 ? `Close to ${above[above.length - 1].grade}` : "";
+    return { code: c.code, total, pct, grade, toNext, flag, weakest: tp[0] ? `${tp[0].t} (${pctText(tp[0].pct)})` : "", strongest: tp.length ? `${tp[tp.length - 1].t} (${pctText(tp[tp.length - 1].pct)})` : "", zeros };
+  }).sort((a, b) => (a.pct ?? 2) - (b.pct ?? 2));
+  for (const row of rows) {
+    put(`A${r}`, { v: row.code, s: "bold" });
+    if (row.total !== null) { put(`B${r}`, { v: row.total }); put(`C${r}`, { v: row.pct!, fmt: "0%" }); put(`D${r}`, { v: /^\d+$/.test(row.grade) ? Number(row.grade) : row.grade }); }
+    put(`E${r}`, { v: row.toNext ?? (row.total === null ? "" : "—") });
+    put(`F${r}`, { v: row.flag });
+    put(`G${r}`, { v: row.weakest }); put(`H${r}`, { v: row.strongest }); put(`I${r}`, { v: row.zeros });
+    r++;
+  }
+  s.rules.push({ range: `F${studentStart}:F${r - 1}`, rules: [
+    { formula: `$F${studentStart}="At risk"`, fill: RED, font: RED_TEXT },
+    { formula: `LEFT($F${studentStart},5)="Close"`, fill: AMBER, font: AMBER_TEXT },
+  ] });
+  r++;
+  put(`A${r}`, { v: `Flags: "At risk" = below 50% overall; "Close to …" = within 3 marks of the next grade (uses the boundaries on the Grade Boundaries sheet at download). Priority: High below 50%, Medium 50–69%, Secure 70%+.`, s: "note" });
+  s.merges.push(`A${r}:K${r}`);
+  return s;
 }

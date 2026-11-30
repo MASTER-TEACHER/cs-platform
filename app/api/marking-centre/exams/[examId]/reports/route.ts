@@ -7,6 +7,7 @@ import { requireAuthenticatedUser } from "@/lib/auth/requireUser";
 import { centreCollection, requireCentreTeacher } from "@/lib/marking/centre";
 import { studentFacing } from "@/lib/marking/studentText";
 import { GET as getResults } from "../results/route";
+import { beginUsage, enforceBudget } from "@/lib/marking/usage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -133,9 +134,24 @@ export async function GET(request: Request, context: Context) {
       const mappings = (examData.qlaTopicMappings && typeof examData.qlaTopicMappings === "object" ? examData.qlaTopicMappings : {}) as Record<string, string>;
       const boundaries = Array.isArray(examData.gradingBoundaries) ? examData.gradingBoundaries as { grade: string; minimum: number }[] : [];
       const detailMap = new Map(details.map(d => [`${d.paperId}::${d.candidateCode}::${d.question}`, d]));
+      // Short question headings: generated once per paper by AI from the question
+      // paper text, then saved with the paper (no change to the approved questions).
+      await beginUsage(actor.uid, false);
+      const headingsByPaper = await Promise.all(papers.map(async (p, i) => {
+        const data = structures[i].data() ?? {};
+        const ids = ((data.questions ?? []) as { id: string }[]).map(q => q.id);
+        const saved = data.questionHeadings && typeof data.questionHeadings === "object" ? data.questionHeadings as Record<string, string> : null;
+        if (saved && ids.every(id => typeof saved[id] === "string")) return saved;
+        if (typeof data.questionText !== "string" || !data.questionText.trim()) return saved ?? {};
+        try { await enforceBudget(actor.uid); } catch { return saved ?? {}; }
+        const { suggestQuestionHeadings } = await import("@/lib/marking/autoStructure");
+        const fresh = await suggestQuestionHeadings(data.questionText, ids);
+        if (Object.keys(fresh).length) await structures[i].ref.update({ questionHeadings: fresh }).catch(() => undefined);
+        return Object.keys(fresh).length ? fresh : saved ?? {};
+      }));
       const qlaPapers = papers.map((p, i) => ({
         id: p.id, title: p.title || p.id,
-        questions: ((structures[i].data()?.questions ?? []) as { id: string; maxMarks: number }[]).map(q => ({ id: q.id, maxMarks: q.maxMarks, topic: mappings[`${p.id}::${q.id}`] || undefined })),
+        questions: ((structures[i].data()?.questions ?? []) as { id: string; maxMarks: number }[]).map(q => ({ id: q.id, maxMarks: q.maxMarks, topic: mappings[`${p.id}::${q.id}`] || undefined, heading: headingsByPaper[i][q.id] || undefined })),
       }));
       const candidates = result.rows.map(r => ({
         code: r.candidateCode,
@@ -220,7 +236,12 @@ export async function GET(request: Request, context: Context) {
       const regular = await pdf.embedFont(StandardFonts.Helvetica);
       const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
       const clean = pdfMathText;
+      // Double-sided printing: each report starts on the front of a new sheet, so
+      // reports can be separated and handed out (a blank back page is added when needed).
+      const duplex = format === "pdf-all" && new URL(request.url).searchParams.get("print") !== "single";
+      const ranges: { code: string; start: number; end: number }[] = [];
       for (const r of selected) {
+        const startPage = pdf.getPageCount();
         let page = pdf.addPage([595, 842]); let y = 794;
         const write = (value: unknown, size = 10, strong = false) => {
           const font = strong ? bold : regular;
@@ -238,6 +259,18 @@ export async function GET(request: Request, context: Context) {
         if (!candidateDetails.length) write("No current approved question feedback is available.");
         for (const d of candidateDetails) { write(`${d.paper} - Question ${d.question}: ${d.awarded}/${d.maximum}`, 11, true); write(`Feedback: ${d.feedback || "Teacher feedback not recorded."}`); if (d.awarded < d.maximum) write(`${d.guidanceStatus === "approved" ? "How to gain full marks" : "Improvement guidance pending"}: ${d.improvement}`); y -= 9; }
         y -= 10; write("Teacher-reviewed feedback. Check accuracy before distribution.", 9);
+        ranges.push({ code: r.candidateCode, start: startPage, end: pdf.getPageCount() - 1 });
+        if (duplex && (pdf.getPageCount() - startPage) % 2 === 1 && r !== selected[selected.length - 1]) {
+          const blank = pdf.addPage([595, 842]);
+          blank.drawText("This page is intentionally blank.", { x: 45, y: 420, size: 10, font: regular, color: rgb(.5,.5,.5) });
+        }
+      }
+      // Footer on every report page: candidate code and page x of y, to sort printed sheets.
+      for (const range of ranges) {
+        const count = range.end - range.start + 1;
+        for (let i = range.start; i <= range.end; i++) {
+          pdf.getPage(i).drawText(`Candidate ${range.code}  ·  page ${i - range.start + 1} of ${count}`, { x: 45, y: 25, size: 8, font: regular, color: rgb(.45,.45,.5) });
+        }
       }
       const bytes = await pdf.save();
       return new Response(new Uint8Array(bytes), { headers: { ...headers, "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${format === "pdf-all" ? "csmaster-all-candidate-reports" : "csmaster-candidate-report"}.pdf"` } });
