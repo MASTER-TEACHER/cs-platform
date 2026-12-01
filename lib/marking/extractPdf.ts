@@ -79,3 +79,18 @@ export async function extractMarkingPdf(
     truncated: fullText.length > MAX_TEXT,
   };
 }
+
+/**
+ * The PDF's own text with bold runs marked **like this** (mark schemes show the
+ * answers to complete-the-code questions in bold). Returns "" for scanned PDFs.
+ */
+export async function extractBoldText(bytes: Buffer): Promise<string> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const { createRequire } = await import("node:module");
+  const { pathToFileURL } = await import("node:url");
+  const require = createRequire(process.cwd() + "/package.json");
+  pdfjs.GlobalWorkerOptions.workerSrc = pathToFileURL(require.resolve("pdfjs-dist/legacy/build/pdf.worker.mjs")).href;
+  const { extractBoldMarkedText } = await import("@/lib/marking/boldText");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return extractBoldMarkedText(pdfjs as any, new Uint8Array(bytes));
+}

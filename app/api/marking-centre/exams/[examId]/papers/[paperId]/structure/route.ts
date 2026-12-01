@@ -96,6 +96,17 @@ export async function POST(request: Request, context: Context) {
         }
         extracted = extracted ?? textVersion;
 
+        // Mark schemes with a text layer: add the text with bold marked, because the
+        // answers to complete-the-code questions are the bold parts of printed code.
+        if (i === 1 && extracted && textVersion?.text.trim()) {
+          const { extractBoldText } = await import("@/lib/marking/extractPdf");
+          const bold = await extractBoldText(bytes).catch(() => "");
+          if (bold.includes("**")) {
+            const combined = `${extracted.text}\n\n[MARK SCHEME TEXT WITH BOLD MARKED: text printed in bold is wrapped in **double asterisks**. In complete-the-code answers, the bold parts are the expected answers for the gaps.]\n${bold}`;
+            extracted = { ...extracted, text: combined.slice(0, 200000), truncated: extracted.truncated || combined.length > 200000 };
+          }
+        }
+
         if (!extracted || !extracted.text.trim()) {
           throw new Error("NO_SELECTABLE_TEXT");
         }
