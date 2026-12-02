@@ -15,7 +15,7 @@ export async function extractMarkingPdf(
 ): Promise<ExtractedPdf> {
   if (
     bytes.length === 0 ||
-    bytes.length > 12 * 1024 * 1024 ||
+    bytes.length > 25 * 1024 * 1024 ||
     bytes.subarray(0, 5).toString("ascii") !== "%PDF-"
   ) {
     throw new Error("CENTRE_INVALID_PDF");

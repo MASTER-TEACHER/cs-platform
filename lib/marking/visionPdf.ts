@@ -22,7 +22,8 @@ import { extractMarkingPdf } from "./extractPdf";
 export const VISION_PREFIX = "[VISION TRANSCRIPTION - VERIFY AGAINST ORIGINAL PDF]";
 export const VISION_MAX_PAGES = 40;
 export const VISION_MAX_TEXT = 80000;
-const MAX_PDF_BYTES = 12 * 1024 * 1024;
+// Same as the upload limit: split scans are kept under 20 MB, uploads allow 25 MB.
+const MAX_PDF_BYTES = 25 * 1024 * 1024;
 const TILE_WIDTH = 1600;
 const DEFAULT_CONCURRENCY = 4;
 
@@ -34,7 +35,7 @@ export type TranscriptCache = {
 
 /** User-facing messages for vision errors, shared by every marking route. */
 export const VISION_ERROR_MESSAGES: Record<string, [number, string]> = {
-  CENTRE_INVALID_PDF: [422, "Candidate script is not a supported PDF (maximum 12 MB)."],
+  CENTRE_INVALID_PDF: [422, "Candidate script is not a supported PDF (maximum 25 MB)."],
   VISION_NO_KEY: [503, "Vision is not configured: add OPENAI_API_KEY, or ANTHROPIC_API_KEY when using a Claude model."],
   VISION_PROVIDER: [502, "Handwriting transcription failed at the AI provider. Retry this script."],
   VISION_INCOMPLETE: [422, "Handwriting transcription was incomplete. Retry this script."],
