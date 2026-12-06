@@ -6,6 +6,7 @@ import BatchScanSplitter from "@/components/marking-centre/BatchScanSplitter";
 import QuestionCheckPanel from "@/components/marking-centre/QuestionCheckPanel";
 import ScriptSidePanel from "@/components/marking-centre/ScriptSidePanel";
 import MarkedScripts from "@/components/marking-centre/MarkedScripts";
+import StudentResultsRelease from "@/components/marking-centre/StudentResultsRelease";
 import { announceActivity } from "@/components/auth/IdleSessionGuard";
 import { flagTier, watchFlags, type SampleStatus, type WatchEntry } from "@/lib/marking/reviewPolicy";
 
@@ -598,6 +599,30 @@ export default function CandidateScriptManager({ examId, papers, candidateCodes,
       setTopicMessage("Saved topic mappings loaded. Use the exact approved question ID, for example paper-1::1a | Topic name.");
     } catch (error) { setTopicMessage(error instanceof Error ? error.message : "Unable to load topics."); }
   }
+  /** AI suggests a specification topic for each untagged question; nothing is saved until the teacher saves. */
+  async function suggestQlaTopics() {
+    if (!user) return;
+    setTopicMessage("Suggesting topics (this takes up to a minute)...");
+    try {
+      const token = await user.getIdToken();
+      const base = endpoint.replace(/\/scripts$/, "");
+      const saved = await fetch(`${base}/qla-topics`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" }).then(r => r.json());
+      const current: Record<string, string> = { ...(saved.mappings ?? {}) };
+      // Keep anything typed in the box but not yet saved.
+      for (const line of topicText.split(/\r?\n/)) {
+        const i = line.indexOf("|");
+        if (i > 0) current[line.slice(0, i).trim()] = line.slice(i + 1).trim();
+      }
+      if (typeof saved.revision === "number") setTopicRevision(saved.revision);
+      const response = await fetch(`${base}/qla-topics/suggest`, { method: "POST", headers: { Authorization: `Bearer ${token}` } });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Unable to suggest topics.");
+      let added = 0;
+      for (const [key, topic] of Object.entries(data.suggestions as Record<string, string>)) if (!current[key]) { current[key] = topic; added++; }
+      setTopicText(Object.entries(current).sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([k, v]) => `${k} | ${v}`).join("\n"));
+      setTopicMessage(added ? `${added} topic(s) suggested. Check them (edit any line), then click Save subject topic mapping.` : "Every question already has a topic.");
+    } catch (error) { setTopicMessage(error instanceof Error ? error.message : "Unable to suggest topics."); }
+  }
   async function saveQlaTopics() {
     if (!user) return;
     try {
@@ -985,8 +1010,12 @@ export default function CandidateScriptManager({ examId, papers, candidateCodes,
       {showAdvancedQla && <div className="space-y-2">
       <h4 className="font-semibold">Subject-specific QLA topic mapping</h4>
       <p className="text-xs">Optional: map approved question IDs to curriculum topics. Example: paper-1::1a | Data representation. Unmapped questions are labelled clearly in the QLA, never guessed from the mark scheme.</p>
-      <button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void loadQlaTopics()}>Load saved QLA topics</button>
-      <textarea className="w-full rounded border p-2 font-mono text-xs" rows={4} value={topicText} onChange={e => setTopicText(e.target.value)} placeholder={"paper-1::1a | Data representation\npaper-1::2b | Programming"} />
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void loadQlaTopics()}>Load saved QLA topics</button>
+        <button type="button" className="rounded border border-indigo-700 px-3 py-2 text-sm text-indigo-800" onClick={() => void suggestQlaTopics()}>Suggest topics with AI</button>
+      </div>
+      <p className="text-xs text-slate-600">Suggestions fill in questions that have no topic yet, using the OCR specification sections. Check and edit them, then save. Topics drive the QLA and each student&apos;s weak areas and next steps.</p>
+      <textarea className="w-full rounded border p-2 font-mono text-xs" rows={12} value={topicText} onChange={e => setTopicText(e.target.value)} placeholder={"paper-1::1a | Data representation\npaper-1::2b | Programming"} />
       <button type="button" className="rounded bg-indigo-700 px-3 py-2 text-sm text-white" onClick={() => void saveQlaTopics()}>Save subject topic mapping</button>
       {topicMessage && <p role="status" className="text-xs">{topicMessage}</p>}
       </div>}
@@ -1128,6 +1157,7 @@ export default function CandidateScriptManager({ examId, papers, candidateCodes,
       <p className="text-sm text-slate-600">Only approved paper marks contribute to complete results. Generate editable internal estimates for GCSE or A Level, or enter verified official boundaries.</p>
       <div className="flex flex-wrap gap-2"><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void loadResults()}>Load exam results</button>{results && <button type="button" className="rounded bg-indigo-700 px-3 py-2 text-sm text-white" onClick={() => void downloadResults()}>Export CSV for Excel</button>}{results && <><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("detailed-csv")}>Detailed feedback CSV</button><button type="button" className="rounded bg-indigo-700 px-3 py-2 text-sm text-white" onClick={() => void downloadReport("xlsx")}>Excel analysis workbook</button><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("qla-xlsx")}>Subject QLA workbook</button><button type="button" className="rounded border px-3 py-2 text-sm" title="Each student's report starts on a new sheet, ready to separate" onClick={() => void downloadReport("pdf-all")}>All PDF reports (double-sided printing)</button><button type="button" className="rounded border px-3 py-2 text-sm" onClick={() => void downloadReport("pdf-all", undefined, "single")}>All PDF reports (single-sided)</button></>}</div>
       {user && <MarkedScripts endpoint={endpoint} papers={papers} getToken={() => user.getIdToken()} />}
+      {user && <StudentResultsRelease examEndpoint={endpoint.replace(/\/scripts$/, "")} getToken={() => user.getIdToken()} />}
       {resultsMessage && <p role="status" className="rounded bg-green-50 p-2 text-sm text-green-800">{resultsMessage}</p>}
       {resultsError && <p role="alert" className="text-sm text-red-700">{resultsError}</p>}
       {results && <div className="space-y-3">

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import PrintControls from "@/components/student-question-bank/PrintControls";
+import { specReference } from "@/lib/question-bank/specReferences";
 
 type Question = {
   id: string;
@@ -52,6 +53,12 @@ export default function StudentQuestionBankPage() {
   const [qualification, setQualification] = useState("");
   const [board, setBoard] = useState("");
   const [topic, setTopic] = useState("");
+  // Opened from mock results ("Practise this topic"): ?spec=J277%201.2 shows that section's questions.
+  const [spec, setSpec] = useState("");
+  useEffect(() => {
+    const value = new URLSearchParams(window.location.search).get("spec") ?? "";
+    if (/^(J277|H446) \d\.\d$/.test(value)) setSpec(value);
+  }, []);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
@@ -157,7 +164,8 @@ export default function StudentQuestionBankPage() {
   )].sort();
 
   const filtered = boardQuestions.filter(q => {
-    const matchesTopic = !topic || q.topic === topic;
+    const matchesTopic = (!topic || q.topic === topic) &&
+      (!spec || specReference({ qualification: q.qualification, examBoard: q.examBoard, question: { topic: q.topic } }).startsWith(spec));
     const term = search.trim().toLowerCase();
     const matchesSearch = !term ||
       `${q.topic} ${q.prompt} ${q.context}`.toLowerCase().includes(term);
@@ -297,6 +305,13 @@ export default function StudentQuestionBankPage() {
       {message && (
         <p role="status" className="rounded-lg border p-3">
           {message}
+        </p>
+      )}
+
+      {spec && !practising && (
+        <p className="flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 p-3 text-sm">
+          Showing practice questions for <strong>{spec}</strong>, a topic from your mock results.
+          <button type="button" className="font-semibold text-indigo-700 underline" onClick={() => setSpec("")}>Show all topics</button>
         </p>
       )}
 

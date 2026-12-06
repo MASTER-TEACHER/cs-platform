@@ -12,6 +12,7 @@ import { alignBrackets, labelPosition, parseBracket, type Bracket, type MarkedQu
 
 type Paper = { id: string; title?: string };
 type Script = { candidateCode: string; marks: Record<string, number>; url: string };
+export type MarkedData = Data;
 type Data = { examTitle: string; paperTitle: string; questions: MarkedQuestion[]; scripts: Script[] };
 type Props = { endpoint: string; papers: Paper[]; getToken: () => Promise<string> };
 
@@ -83,42 +84,17 @@ async function findBrackets(pdf: PDFDocumentProxy, ocr: Worker, onPage: (n: numb
   return found.sort((a, b) => a.page - b.page || b.box.y1 - a.box.y1);
 }
 
-export default function MarkedScripts({ endpoint, papers, getToken }: Props) {
-  const [paperId, setPaperId] = useState(papers[0]?.id ?? "");
-  const [codes, setCodes] = useState<string[] | null>(null);
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  const [error, setError] = useState("");
-
-  async function fetchData(candidateCode?: string): Promise<Data> {
-    const query = new URLSearchParams({ paperId });
-    if (candidateCode) query.set("candidateCode", candidateCode);
-    const response = await fetch(`${endpoint}/marked?${query}`, { cache: "no-store", headers: { Authorization: `Bearer ${await getToken()}` } });
-    const data = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(data.error || "Unable to load approved scripts.");
-    return data as Data;
-  }
-
-  async function listScripts(next = paperId) {
-    setError(""); setCodes(null); setCode("");
-    try {
-      const query = new URLSearchParams({ paperId: next });
-      const response = await fetch(`${endpoint}/marked?${query}`, { cache: "no-store", headers: { Authorization: `Bearer ${await getToken()}` } });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(data.error || "Unable to load approved scripts.");
-      setCodes((data as Data).scripts.map(s => s.candidateCode));
-    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load approved scripts."); }
-  }
-
-  async function build(all: boolean) {
-    if (busy) return;
-    setBusy(true); setError(""); setStatus("Loading approved marks...");
-    let ocr: Worker | null = null;
-    const missed: string[] = [];
-    try {
-      const data = await fetchData(all ? undefined : code);
-      if (!data.scripts.length) throw new Error("No approved scripts for this paper yet.");
+/**
+ * Builds one PDF: for each script a summary page of all marks, then the script with
+ * the approved mark written beside each printed mark allocation. Shared by the
+ * teacher's Marked scripts panel and the student's results page.
+ */
+export async function buildMarkedPdf(data: Data, options: { duplex: boolean; onStatus: (text: string) => void }): Promise<{ pdf: Uint8Array<ArrayBuffer>; missed: string[] }> {
+  const setStatus = options.onStatus;
+  const all = options.duplex;
+  const missed: string[] = [];
+  let ocr: Worker | null = null;
+  try {
       const [{ PDFDocument, StandardFonts, rgb }, pdfjs] = await Promise.all([import("pdf-lib"), loadPdfjs()]);
       ocr = await startOcr();
       const out = await PDFDocument.create();
@@ -187,25 +163,71 @@ export default function MarkedScripts({ endpoint, papers, getToken }: Props) {
         announceActivity();
       }
 
-      setStatus("Saving...");
       const saved = await out.save();
       const copy = new Uint8Array(saved.byteLength); // plain ArrayBuffer-backed copy for Blob
       copy.set(saved);
-      const blob = new Blob([copy], { type: "application/pdf" });
-      const link = document.createElement("a");
-      link.href = URL.createObjectURL(blob);
-      link.download = all ? `marked-scripts-${paperId}.pdf` : `marked-script-${paperId}-${code}.pdf`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+      return { pdf: copy, missed };
+  } finally {
+    await ocr?.terminate().catch(() => undefined);
+  }
+}
+
+export function downloadPdf(pdf: Uint8Array<ArrayBuffer>, filename: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([pdf], { type: "application/pdf" }));
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+
+export function friendlyError(e: unknown): string {
+  const message = e instanceof Error ? e.message : "Unable to create the marked script.";
+  return /Failed to fetch|NetworkError|Load failed/i.test(message)
+    ? "The browser could not download the script from storage. The storage CORS setting needs GET allowed."
+    : message;
+}
+
+export default function MarkedScripts({ endpoint, papers, getToken }: Props) {
+  const [paperId, setPaperId] = useState(papers[0]?.id ?? "");
+  const [codes, setCodes] = useState<string[] | null>(null);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+
+  async function fetchData(candidateCode?: string): Promise<Data> {
+    const query = new URLSearchParams({ paperId });
+    if (candidateCode) query.set("candidateCode", candidateCode);
+    const response = await fetch(`${endpoint}/marked?${query}`, { cache: "no-store", headers: { Authorization: `Bearer ${await getToken()}` } });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || "Unable to load approved scripts.");
+    return data as Data;
+  }
+
+  async function listScripts(next = paperId) {
+    setError(""); setCodes(null); setCode("");
+    try {
+      const query = new URLSearchParams({ paperId: next });
+      const response = await fetch(`${endpoint}/marked?${query}`, { cache: "no-store", headers: { Authorization: `Bearer ${await getToken()}` } });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Unable to load approved scripts.");
+      setCodes((data as Data).scripts.map(s => s.candidateCode));
+    } catch (e) { setError(e instanceof Error ? e.message : "Unable to load approved scripts."); }
+  }
+
+  async function build(all: boolean) {
+    if (busy) return;
+    setBusy(true); setError(""); setStatus("Loading approved marks...");
+    try {
+      const data = await fetchData(all ? undefined : code);
+      if (!data.scripts.length) throw new Error("No approved scripts for this paper yet.");
+      const { pdf, missed } = await buildMarkedPdf(data, { duplex: all, onStatus: setStatus });
+      downloadPdf(pdf, all ? `marked-scripts-${paperId}.pdf` : `marked-script-${paperId}-${code}.pdf`);
       setStatus(`Done: ${data.scripts.length} marked script(s).${missed.length ? ` Some mark boxes were not found on the scan (marks are on the summary page): ${missed.join(", ")}.` : ""}`);
     } catch (e) {
-      const message = e instanceof Error ? e.message : "Unable to create marked scripts.";
-      setError(/Failed to fetch|NetworkError|Load failed/i.test(message)
-        ? "The browser could not download the scripts from storage. The storage CORS setting needs GET allowed (see the setup steps)."
-        : message);
+      setError(friendlyError(e));
       setStatus("");
     } finally {
-      await ocr?.terminate().catch(() => undefined);
       setBusy(false);
     }
   }

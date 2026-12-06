@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import StudentIntelligenceRecord from "@/components/teacher/student/StudentIntelligenceRecord";
 import StudentProgressReportPanel from "@/components/teacher/reports/StudentProgressReportPanel";
+import MockResultsPanel from "@/components/analytics/MockResultsPanel";
 import Card from "@/components/ui/Card";
 import Skeleton from "@/components/ui/Skeleton";
 import { useAuth } from "@/contexts/AuthContext";
@@ -602,6 +603,8 @@ export default function TeacherStudentAnalyticsPage() {
           </div>
         </Card>
       </section>
+
+      <MockResultsPanel studentId={studentId} />
 
       {user?.uid && (
         <section

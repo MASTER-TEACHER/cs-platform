@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import RichAnalyticsOverview from "@/components/analytics/RichAnalyticsOverview";
+import MockResultsPanel from "@/components/analytics/MockResultsPanel";
 import Card from "@/components/ui/Card";
 import Skeleton from "@/components/ui/Skeleton";
 import { useAuth } from "@/contexts/AuthContext";
@@ -100,6 +101,8 @@ export default function AnalyticsPage() {
 
   if (error || !analytics) {
     return (
+      <div className="space-y-8">
+        <MockResultsPanel />
       <Card className="rounded-3xl border border-red-200 bg-red-50 p-7">
         <h1 className="text-2xl font-black text-red-950">
           Analytics unavailable
@@ -110,12 +113,16 @@ export default function AnalyticsPage() {
             "No analytics data is available yet."}
         </p>
       </Card>
+      </div>
     );
   }
 
   return (
-    <RichAnalyticsOverview
-      analytics={analytics}
-    />
+    <div className="space-y-8">
+      <MockResultsPanel />
+      <RichAnalyticsOverview
+        analytics={analytics}
+      />
+    </div>
   );
 }
