@@ -2,42 +2,38 @@
 // releases an exam. Built on the server from teacher-APPROVED marks only. Pure functions
 // so the analysis (topics, target comparison, next steps) can be tested.
 
+import { SPEC_UNITS, detectBoard, unitCodeOf, unitTitleOf } from "@/lib/question-bank/specReferences";
+
 /** OCR specification sections used to tag questions (and to link practice questions). */
 export const SPEC_TOPICS = {
-  GCSE: [
-    "J277 1.1 Systems architecture",
-    "J277 1.2 Memory and storage",
-    "J277 1.3 Networks, connections and protocols",
-    "J277 1.4 Network security",
-    "J277 1.5 Systems software",
-    "J277 1.6 Ethical, legal, cultural and environmental impacts",
-    "J277 2.1 Algorithms",
-    "J277 2.2 Programming fundamentals",
-    "J277 2.3 Producing robust programs",
-    "J277 2.4 Boolean logic",
-    "J277 2.5 Programming languages and IDEs",
-  ],
-  A_LEVEL: [
-    "H446 1.1 Processors, input, output and storage",
-    "H446 1.2 Software and software development",
-    "H446 1.3 Exchanging data",
-    "H446 1.4 Data types, data structures and algorithms",
-    "H446 1.5 Legal, moral, cultural and ethical issues",
-    "H446 2.1 Elements of computational thinking",
-    "H446 2.2 Problem solving and programming",
-    "H446 2.3 Algorithms",
-  ],
+  GCSE: SPEC_UNITS["OCR|GCSE"],
+  A_LEVEL: SPEC_UNITS["OCR|A Level"],
 } as const;
 
-export function topicsFor(qualification: string): readonly string[] {
-  return /a[\s-]*level|\bAS\b|H446/i.test(qualification) ? SPEC_TOPICS.A_LEVEL : SPEC_TOPICS.GCSE;
+/**
+ * Units to tag mock questions with. The board is detected from the exam's
+ * title/subject (e.g. "Y11 AQA mock"); OCR is the default.
+ */
+export function topicsFor(qualification: string, boardHint = ""): readonly string[] {
+  const aLevel = /a[\s-]*level|\bAS\b|H446|7517|YCP01/i.test(`${qualification} ${boardHint}`);
+  const board = detectBoard(`${boardHint} ${qualification}`) ?? "OCR";
+  const units = SPEC_UNITS[`${board}|${aLevel ? "A Level" : "GCSE"}` as keyof typeof SPEC_UNITS];
+  // "3.2 Programming" and "3.2 Programming (robust...)" are one unit for tagging.
+  const seen = new Set<string>();
+  return units.filter((u) => {
+    const code = unitCodeOf(u) ?? u;
+    if (seen.has(code)) return false;
+    seen.add(code);
+    return true;
+  });
 }
 
-/** "J277 1.2 Memory and storage" -> "J277 1.2" (used to find practice questions). */
+/** "J277 1.2 Memory and storage" -> "J277 1.2"; works for every board's unit labels. */
 export function specCode(topic: string): string | null {
-  const m = /^(J277|H446)\s+(\d\.\d)\b/.exec(topic.trim());
-  return m ? `${m[1]} ${m[2]}` : null;
+  return unitCodeOf(topic.trim());
 }
+
+export { unitTitleOf };
 
 const GCSE_GRADES = ["9", "8", "7", "6", "5", "4", "3", "2", "1", "U"];
 const A_LEVEL_GRADES = ["A*", "A", "B", "C", "D", "E", "U"];
@@ -110,7 +106,7 @@ export function buildStudentResult(input: SnapshotInput) {
     const code = specCode(t.topic);
     return {
       topic: t.topic,
-      text: `Revise ${t.topic.replace(/^(J277|H446)\s+\d\.\d\s+/, "")}: you gained ${t.got} of ${t.max} marks (${Math.round(t.pct * 100)}%).${where ? ` Most marks were dropped on ${where}.` : ""}`,
+      text: `Revise ${unitTitleOf(t.topic)}: you gained ${t.got} of ${t.max} marks (${Math.round(t.pct * 100)}%).${where ? ` Most marks were dropped on ${where}.` : ""}`,
       practice: code ? `/student-question-bank?spec=${encodeURIComponent(code)}` : null,
       tips,
     };

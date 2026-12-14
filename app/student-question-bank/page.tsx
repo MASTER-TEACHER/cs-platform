@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/contexts/AuthContext";
 import PrintControls from "@/components/student-question-bank/PrintControls";
-import { specReference } from "@/lib/question-bank/specReferences";
+import { inUnit, specReference, unitCodeOf } from "@/lib/question-bank/specReferences";
 
 type Question = {
   id: string;
@@ -57,7 +57,8 @@ export default function StudentQuestionBankPage() {
   const [spec, setSpec] = useState("");
   useEffect(() => {
     const value = new URLSearchParams(window.location.search).get("spec") ?? "";
-    if (/^(J277|H446) \d\.\d$/.test(value)) setSpec(value);
+    // Any board's unit code, e.g. "J277 1.2", "AQA 7517 4.3", "Edexcel 1CP2 Topic 5".
+    if (value.length <= 40 && unitCodeOf(value) === value) setSpec(value);
   }, []);
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -165,7 +166,7 @@ export default function StudentQuestionBankPage() {
 
   const filtered = boardQuestions.filter(q => {
     const matchesTopic = (!topic || q.topic === topic) &&
-      (!spec || specReference({ qualification: q.qualification, examBoard: q.examBoard, question: { topic: q.topic } }).startsWith(spec));
+      (!spec || inUnit(specReference({ qualification: q.qualification, examBoard: q.examBoard, question: { topic: q.topic } }), spec));
     const term = search.trim().toLowerCase();
     const matchesSearch = !term ||
       `${q.topic} ${q.prompt} ${q.context}`.toLowerCase().includes(term);

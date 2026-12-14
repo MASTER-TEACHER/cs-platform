@@ -3,7 +3,8 @@ import type { BankQuestion } from "./bankUtilities";
 /*
  * Specification section for a question, from its qualification and topic.
  * Mapped for OCR (J277, H446), AQA (8525, 7517) and Edexcel GCSE (1CP2), at
- * specification-section level, e.g. "J277 1.3". Edexcel A Level is not mapped yet.
+ * specification-section level, e.g. "J277 1.3", and Edexcel International A Level
+ * (YCP01) at unit level.
  */
 const OCR_GCSE: Record<string, string> = {
   "cpu architecture": "J277 1.1 Systems architecture",
@@ -30,6 +31,22 @@ const OCR_GCSE: Record<string, string> = {
   "boolean logic": "J277 2.4 Boolean logic",
   "logic gates": "J277 2.4 Boolean logic",
   "programming languages and ides": "J277 2.5 Programming languages and IDEs",
+  // Topic names used by later batches.
+  "processor": "J277 1.1 Systems architecture",
+  "binary arithmetic": "J277 1.2 Memory and storage",
+  "number systems": "J277 1.2 Memory and storage",
+  "compression": "J277 1.2 Memory and storage",
+  "memory": "J277 1.2 Memory and storage",
+  "storage": "J277 1.2 Memory and storage",
+  "networks": "J277 1.3 Networks, connections and protocols",
+  "network security": "J277 1.4 Network security",
+  "ethical, legal and environmental": "J277 1.6 Ethical, legal, cultural and environmental impacts",
+  "legal and ethical": "J277 1.6 Ethical, legal, cultural and environmental impacts",
+  "computational thinking": "J277 2.1 Algorithms",
+  "searching algorithms": "J277 2.1 Algorithms",
+  "sorting algorithms": "J277 2.1 Algorithms",
+  "programming fundamentals": "J277 2.2 Programming fundamentals",
+  "testing": "J277 2.3 Producing robust programs",
 };
 
 const OCR_A_LEVEL: Record<string, string> = {
@@ -49,6 +66,16 @@ const OCR_A_LEVEL: Record<string, string> = {
   "recursion": "H446 2.2 Problem solving and programming",
   "algorithms": "H446 2.3 Algorithms",
   "computational complexity": "H446 2.3 Algorithms",
+  // Topic names used by later batches.
+  "processor": "H446 1.1 Processors, input, output and storage",
+  "assembly language": "H446 1.1 Processors, input, output and storage",
+  "networks": "H446 1.3 Exchanging data",
+  "network security": "H446 1.3 Exchanging data",
+  "web technologies": "H446 1.3 Exchanging data",
+  "data types": "H446 1.4 Data types, data structures and algorithms",
+  "legal, moral and ethical": "H446 1.5 Legal, moral, cultural and ethical issues",
+  "computational thinking": "H446 2.1 Elements of computational thinking",
+  "theory of computation": "H446 2.3 Algorithms",
 };
 
 const AQA_GCSE: Record<string, string> = {
@@ -92,7 +119,7 @@ const AQA_A_LEVEL: Record<string, string> = {
   "computer organisation": "AQA 7517 4.7 Computer organisation and architecture",
   "ethical, legal and environmental impacts": "AQA 7517 4.8 Consequences of uses of computing",
   "networking": "AQA 7517 4.9 Communication and networking",
-  "cybersecurity": "AQA 7517 4.5/4.9 Encryption and network security",
+  "cybersecurity": "AQA 7517 4.9 Communication and networking",
   "databases": "AQA 7517 4.10 Fundamentals of databases",
   "big data": "AQA 7517 4.11 Big Data",
   "functional programming": "AQA 7517 4.12 Fundamentals of functional programming",
@@ -117,13 +144,82 @@ const EDEXCEL_GCSE: Record<string, string> = {
   "systems software": "Edexcel 1CP2 Topic 3 Computers",
   "programming languages and ides": "Edexcel 1CP2 Topic 3 Computers",
   "computer networks": "Edexcel 1CP2 Topic 4 Networks",
-  "cybersecurity": "Edexcel 1CP2 Topics 4–5 Network security and cybersecurity",
+  "cybersecurity": "Edexcel 1CP2 Topic 4 Networks",
   "ethical, legal and environmental impacts": "Edexcel 1CP2 Topic 5 Issues and impact",
   "legal, moral and ethical": "Edexcel 1CP2 Topic 5 Issues and impact",
   "programming": "Edexcel 1CP2 Topic 6 Problem solving with programming",
   "defensive design": "Edexcel 1CP2 Topic 6 Problem solving with programming",
   "software development and testing": "Edexcel 1CP2 Topic 6 Problem solving with programming",
 };
+
+/*
+ * Pearson Edexcel's current advanced qualification is the International
+ * A Level in Computer Science (YCP01, first teaching September 2026), so
+ * "A Level" Edexcel questions are mapped to its four units.
+ */
+const UNIT_1 = "Edexcel YCP01 Unit 1 Principles of Computer Science";
+const UNIT_2 = "Edexcel YCP01 Unit 2 Programming and Problem Solving";
+const UNIT_3 = "Edexcel YCP01 Unit 3 Principles of Computer Science (Advanced)";
+const UNIT_4 = "Edexcel YCP01 Unit 4 Programming and Problem Solving (Advanced)";
+const EDEXCEL_A_LEVEL: Record<string, string> = {
+  "computer organisation": UNIT_1,
+  "operating systems": UNIT_1,
+  "data representation": UNIT_1,
+  "networking": UNIT_1,
+  "databases": UNIT_1,
+  "programming": UNIT_2,
+  "software development": UNIT_2,
+  "algorithms": UNIT_2,
+  "boolean algebra": UNIT_3,
+  "cybersecurity": UNIT_3,
+  "big data": UNIT_3,
+  "ethical, legal and environmental impacts": UNIT_3,
+  "object-oriented programming": UNIT_4,
+  "functional programming": UNIT_4,
+  "recursion": UNIT_4,
+  "data structures": UNIT_4,
+  "computational complexity": UNIT_4,
+  "theory of computation": UNIT_4,
+};
+
+/** Every unit label for a board and qualification (used for unit lists and filters). */
+export const SPEC_UNITS = {
+  "OCR|GCSE": [...new Set(Object.values(OCR_GCSE))],
+  "OCR|A Level": [...new Set(Object.values(OCR_A_LEVEL))],
+  "AQA|GCSE": [...new Set(Object.values(AQA_GCSE))],
+  "AQA|A Level": [...new Set(Object.values(AQA_A_LEVEL))],
+  "EDEXCEL|GCSE": [...new Set(Object.values(EDEXCEL_GCSE))],
+  "EDEXCEL|A Level": [UNIT_1, UNIT_2, UNIT_3, UNIT_4],
+} as const;
+
+/** Short code for a unit label, e.g. "AQA 7517 4.1", "Edexcel 1CP2 Topic 3", "J277 1.2". */
+export function unitCodeOf(label: string): string | null {
+  const m =
+    /^(J277|H446) \d\.\d/.exec(label) ||
+    /^AQA (8525|7517) \d\.\d{1,2}/.exec(label) ||
+    /^Edexcel 1CP2 Topic \d/.exec(label) ||
+    /^Edexcel YCP01 Unit \d/.exec(label);
+  return m ? m[0] : null;
+}
+
+/** "AQA 7517 4.3 Fundamentals of algorithms" -> "Fundamentals of algorithms". */
+export function unitTitleOf(label: string): string {
+  const code = unitCodeOf(label.trim());
+  return code ? label.trim().slice(code.length).trim() || label.trim() : label.trim();
+}
+
+/** Which board a free-text label (exam title, subject, class name) refers to. */
+export function detectBoard(text: string): "OCR" | "AQA" | "EDEXCEL" | null {
+  if (/\bAQA\b|8525|7517/i.test(text)) return "AQA";
+  if (/edexcel|pearson|1CP2|YCP01/i.test(text)) return "EDEXCEL";
+  if (/\bOCR\b|J277|H446/i.test(text)) return "OCR";
+  return null;
+}
+
+/** Does a question's unit label belong to the unit code (exact, so 4.1 never matches 4.10)? */
+export function inUnit(label: string, code: string): boolean {
+  return label === code || label.startsWith(`${code} `);
+}
 
 export function specReference(item: Pick<BankQuestion, "qualification" | "examBoard"> & { question: { topic: string } }): string {
   const board = item.examBoard.trim().toUpperCase();
@@ -132,6 +228,6 @@ export function specReference(item: Pick<BankQuestion, "qualification" | "examBo
   const aLevel = /^a\s*level$/i.test(item.qualification.trim());
   if (board === "OCR") return (gcse ? OCR_GCSE[topic] : aLevel ? OCR_A_LEVEL[topic] : "") ?? "";
   if (board === "AQA") return (gcse ? AQA_GCSE[topic] : aLevel ? AQA_A_LEVEL[topic] : "") ?? "";
-  if (board === "EDEXCEL") return (gcse ? EDEXCEL_GCSE[topic] : "") ?? "";
+  if (board === "EDEXCEL") return (gcse ? EDEXCEL_GCSE[topic] : aLevel ? EDEXCEL_A_LEVEL[topic] : "") ?? "";
   return "";
 }

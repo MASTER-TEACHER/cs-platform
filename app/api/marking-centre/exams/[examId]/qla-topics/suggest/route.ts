@@ -26,7 +26,7 @@ export async function POST(request: Request, context: Context) {
     await beginUsage(actor.uid); // respects the monthly AI budget
     const data = exam.data() ?? {};
     const existing = (data.qlaTopicMappings && typeof data.qlaTopicMappings === "object" ? data.qlaTopicMappings : {}) as Record<string, string>;
-    const topicList = topicsFor(String(data.qualificationLevel ?? ""));
+    const topicList = topicsFor(String(data.qualificationLevel ?? ""), `${data.title ?? ""} ${data.subject ?? ""}`);
     const papers = (Array.isArray(data.papers) ? data.papers : []) as { id: string }[];
     const { suggestQuestionTopics } = await import("@/lib/marking/autoStructure");
     const suggestions: Record<string, string> = {};

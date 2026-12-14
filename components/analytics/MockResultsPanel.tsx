@@ -9,9 +9,10 @@ import { useEffect, useState } from "react";
 import { useAuth } from "@/contexts/AuthContext";
 import { buildMarkedPdf, downloadPdf, friendlyError, type MarkedData } from "@/components/marking-centre/MarkedScripts";
 import type { StudentResult } from "@/lib/marking/studentResults";
+import { unitTitleOf } from "@/lib/question-bank/specReferences";
 
 type Released = StudentResult & { releasedAt: string | null };
-const shortTopic = (t: string) => t.replace(/^(J277|H446)\s+\d\.\d\s+/, "");
+const shortTopic = (t: string) => unitTitleOf(t);
 const percent = (n: number) => `${Math.round(n * 100)}%`;
 const barColour = (p: number) => (p >= 0.7 ? "bg-emerald-500" : p >= 0.5 ? "bg-amber-400" : "bg-red-500");
 

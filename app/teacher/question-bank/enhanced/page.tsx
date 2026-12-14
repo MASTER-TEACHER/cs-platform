@@ -36,6 +36,8 @@ import { batch5Questions } from "@/lib/question-bank/staticCatalogueBatch5";
 import { batch6Questions } from "@/lib/question-bank/staticCatalogueBatch6";
 import { batch7Questions } from "@/lib/question-bank/staticCatalogueBatch7";
 import { batch8Questions } from "@/lib/question-bank/staticCatalogueBatch8";
+import { batch9Questions } from "@/lib/question-bank/staticCatalogueBatch9";
+import { batch10Questions } from "@/lib/question-bank/staticCatalogueBatch10";
 import { isRetiredQuestion } from "@/lib/question-bank/retiredQuestions";
 import { specReference } from "@/lib/question-bank/specReferences";
 import { imediaCatalogueQuestions } from "@/lib/question-bank/imediaCatalogue";
@@ -122,6 +124,8 @@ const teacherId = user?.uid ?? "";
           ...batch6Questions,
           ...batch7Questions,
           ...batch8Questions,
+          ...batch9Questions,
+          ...batch10Questions,
           ...imediaCatalogueQuestions,
           ...imediaBatch2Questions,
           ...flattenQuestionSets(sets),
