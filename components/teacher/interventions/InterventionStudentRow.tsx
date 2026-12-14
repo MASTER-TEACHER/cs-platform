@@ -25,11 +25,18 @@ export default function InterventionStudentRow({
         <p className="text-xs text-slate-500">
           Grade {candidate.predictedGrade}
         </p>
+        {candidate.mock && (
+          <p className="mt-2 inline-block rounded-lg bg-red-50 px-2 py-1 text-xs font-bold text-red-700">
+            Mock {candidate.mock.pct ?? "-"}%
+            {candidate.mock.grade ? ` · grade ${candidate.mock.grade}` : ""}
+          </p>
+        )}
       </td>
       <td className="p-4">
         <p className="font-bold">{candidate.priorityTopic}</p>
         <p className="text-xs text-slate-500">
           {candidate.priorityTopicScore}%
+          {candidate.mock?.weakTopics.some((t) => t.topic === candidate.priorityTopic) ? " in the mock" : ""}
         </p>
       </td>
       <td className="p-4">

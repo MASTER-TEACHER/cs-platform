@@ -5,6 +5,7 @@ import toast from "react-hot-toast";
 
 import { captureInterventionBaseline } from "@/services/analytics/interventionImpactService";
 import { createIntervention } from "@/services/interventionService";
+import { lessonHrefForTopic } from "@/lib/curriculum/lessonLink";
 import type { InterventionCandidate } from "@/services/interventionAnalyticsService";
 import type { InterventionPriority } from "@/types/intervention";
 
@@ -51,9 +52,8 @@ export default function CreateInterventionModal({
           ? "medium"
           : candidate.priority,
       );
-      setLessonHref(
-        `/learn?search=${encodeURIComponent(candidate.priorityTopic)}`,
-      );
+      // A real lesson page (the old /learn?search= link did not exist).
+      setLessonHref(lessonHrefForTopic(candidate.priorityTopic) ?? "");
     });
   }, [candidate]);
 
@@ -92,7 +92,7 @@ export default function CreateInterventionModal({
         topic: topic.trim(),
         reason: reason.trim(),
         priority,
-        baselineScore: candidate.combinedAverage,
+        baselineScore: candidate.priorityTopicScore ?? candidate.combinedAverage,
         dueDate: new Date(`${dueDate}T23:59:59`),
         pathway,
         lessonHref: lessonHref.trim(),

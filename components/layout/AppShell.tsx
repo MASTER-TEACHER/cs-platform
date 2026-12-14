@@ -14,6 +14,7 @@ import {
 
 import Sidebar from "@/components/layout/Sidebar";
 import StudentAccessGate from "@/components/student/StudentAccessGate";
+import { useAuth } from "@/contexts/AuthContext";
 
 export default function AppShell({
   children,
@@ -75,10 +76,22 @@ export default function AppShell({
    * school need to enter a teacher school-invitation code there,
    * while students use the same page for school/class onboarding.
    */
+  const { profile } = useAuth();
+
+  /*
+   * Teachers and admins may open lesson pages to preview what students see
+   * (Action Centre "Preview lesson"). Without this, StudentAccessGate sent
+   * them back to the teacher dashboard.
+   */
+  const isStaffLessonPreview =
+    pathname.startsWith("/learn/") &&
+    (profile?.role === "teacher" || profile?.role === "admin");
+
   const isSharedAuthenticatedWorkspace =
     pathname === "/feedback" ||
     pathname === "/data-rights" ||
-    pathname === "/join-school";
+    pathname === "/join-school" ||
+    isStaffLessonPreview;
 
   /*
    * Written-exam attempts deliberately remove the ordinary

@@ -17,6 +17,7 @@ import {
 } from "@/data/analytics/gradeBoundaries";
 import { db } from "@/lib/firebase";
 import {
+  isMockPaperEvidence,
   mockPaperEvidence,
   mockTopicEvidence,
   type ReleasedMock,
@@ -1055,6 +1056,11 @@ async function getTeacherOwnedStudentAnalytics({
 
   const masteryEvidence = [
     ...evidence.filter((item) => {
+      // A whole mock paper is not a topic (it showed as "Mock exam").
+      if (isMockPaperEvidence(item)) {
+        return false;
+      }
+
       if (
         item.type !==
         "written_exam"

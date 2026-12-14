@@ -1,5 +1,7 @@
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "@/lib/firebase";
+import { latestMockSummary, type ReleasedMock } from "@/lib/analytics/mockEvidence";
+import { fetchTeacherReleasedMocks } from "@/services/analytics/mockResultsClient";
 import { getStudentAnalytics } from "@/services/studentAnalyticsService";
 import {
   getStudentById,
@@ -8,6 +10,14 @@ import {
 
 export type InterventionCandidate = {
   student: StudentDirectoryRecord;
+  /** Released AI-marked mock evidence, when the student has one. */
+  mock: {
+    examTitle: string;
+    pct: number | null;
+    grade: string | null;
+    targetGrade: string | null;
+    weakTopics: { topic: string; pct: number }[];
+  } | null;
   classId: string;
   className: string;
   combinedAverage: number;
@@ -72,6 +82,11 @@ export async function getInterventionCandidates(
       }
     }
   }
+  // Released mocks for this teacher's students (one request for everyone).
+  const mocksByStudent = await fetchTeacherReleasedMocks().catch(
+    () => new Map<string, ReleasedMock[]>(),
+  );
+
   const candidates = await Promise.all(
     students.map(async (student) => {
       const analytics = await getStudentAnalytics(student.uid, id).catch((error) => {
@@ -84,24 +99,59 @@ export async function getInterventionCandidates(
       const avg = analytics.metrics.combinedAssessmentAverage;
       const overdue = analytics.metrics.overdueAssignments;
       const trend = analytics.metrics.improvementTrend;
+      const mock = latestMockSummary(mocksByStudent.get(student.uid) ?? []);
+      const mockWeak = mock?.weakTopics[0];
+      const mockBehind = (mock?.gradeGap ?? 0) <= -2 || (mockWeak?.pct ?? 100) < 40;
+
+      /*
+       * A full mock paper is stronger evidence than short quizzes, so its
+       * weakest topic leads the recommendation. Overdue work is still noted.
+       */
+      const recommendationParts: string[] = [];
+      if (mock) {
+        const gradeText = mock.grade
+          ? ` (grade ${mock.grade}${mock.targetGrade ? ` vs target ${mock.targetGrade}` : ""})`
+          : "";
+        recommendationParts.push(
+          `${mock.examTitle}: ${mock.pct ?? "-"}%${gradeText}.`,
+        );
+        if (mock.weakTopics.length) {
+          recommendationParts.push(
+            `Weakest in the mock: ${mock.weakTopics.map((t) => `${t.topic} ${t.pct}%`).join(", ")}.`,
+          );
+        } else if (mock.untagged) {
+          recommendationParts.push("Tag the mock's question topics in the marking centre to see weak areas.");
+        }
+      }
+      if (overdue > 0) {
+        recommendationParts.push(`${overdue} assignment${overdue === 1 ? " is" : "s are"} overdue.`);
+      }
+      if (!recommendationParts.length) {
+        recommendationParts.push(
+          analytics.recommendations[0]?.description ||
+            "Continue targeted revision and assessment practice.",
+        );
+      }
+
       return {
         student,
+        mock: mock
+          ? { examTitle: mock.examTitle, pct: mock.pct, grade: mock.grade, targetGrade: mock.targetGrade, weakTopics: mock.weakTopics }
+          : null,
         classId,
         className: classNames.get(classId) || "",
         combinedAverage: avg,
-        predictedGrade: analytics.metrics.predictedGrade,
+        predictedGrade: mock?.grade || analytics.metrics.predictedGrade,
         improvementTrend: trend,
         overdueAssignments: overdue,
         awaitingMarking: analytics.metrics.awaitingMarkingExamAssignments,
-        priorityTopic: weak?.topic || "General revision",
-        priorityTopicScore: weak?.averageScore || avg,
-        recommendation:
-          analytics.recommendations[0]?.description ||
-          "Continue targeted revision and assessment practice.",
+        priorityTopic: mockWeak?.topic || weak?.topic || "General revision",
+        priorityTopicScore: mockWeak?.pct ?? weak?.averageScore ?? avg,
+        recommendation: recommendationParts.join(" "),
         priority:
-          avg < 40 || overdue > 0
+          mockBehind || avg < 40 || overdue > 0
             ? "high"
-            : avg < 60 || trend < 0
+            : avg < 60 || trend < 0 || (mockWeak?.pct ?? 100) < 60
               ? "medium"
               : "low",
       } satisfies InterventionCandidate;

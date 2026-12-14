@@ -201,6 +201,9 @@ export function buildActionStudent(row: TeacherStudentAnalyticsRow): ActionStude
   }
   if (declining) reasons.push("Recent results are declining.");
   if (row.completionRate < 60 && priority !== "evidence") reasons.push(`Only ${row.completionRate}% of set work completed.`);
+  if (hasMock && mockTopics.size === 0) {
+    reasons.push("Mock is in the working grade, but its questions have no topics yet: tag them in the marking centre (6. Download results).");
+  }
   const firstWeak = weakTopics[0];
   if (firstWeak) reasons.push(`Weakest: ${firstWeak.topic} (${firstWeak.pct}%${firstWeak.fromMock ? ", in the mock" : ""}).`);
 
@@ -298,7 +301,22 @@ export function quizHref(studentIds: string[], topic: string, qualification: "GC
   });
   return `/teacher/quiz-generator?${params}`;
 }
-export function interventionHref(student: Pick<ActionStudent, "studentId" | "name" | "className">, topic: string) {
-  const params = new URLSearchParams({ studentId: student.studentId, studentName: student.name, className: student.className, topic });
+export function interventionHref(
+  student: Pick<ActionStudent, "studentId" | "name" | "className" | "workingGrade" | "targetGrade" | "hasMock">,
+  topic: string,
+  evidence?: Pick<ActionTopic, "pct" | "fromMock">,
+) {
+  const parts: string[] = [];
+  if (evidence) parts.push(`${topic}: ${evidence.pct}%${evidence.fromMock ? " in the mock exam" : " across quizzes and set work"}.`);
+  if (student.workingGrade && student.targetGrade) parts.push(`Working at ${student.workingGrade} against a target of ${student.targetGrade}.`);
+  const params = new URLSearchParams({
+    studentId: student.studentId,
+    studentName: student.name,
+    className: student.className,
+    topic,
+    source: "action-centre",
+  });
+  if (parts.length) params.set("reason", parts.join(" "));
+  if (evidence) params.set("baseline", String(evidence.pct));
   return `/teacher/interventions?${params}`;
 }

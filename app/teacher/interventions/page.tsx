@@ -40,6 +40,11 @@ export default function TeacherInterventionsPage() {
   const requestedTopic =
     searchParams.get("topic")?.trim() || "";
 
+  // From the Action Centre: the exact evidence (e.g. "Boolean logic: 38% in the mock").
+  const requestedReason =
+    searchParams.get("reason")?.trim().slice(0, 600) || "";
+  const requestedBaseline = Number(searchParams.get("baseline"));
+
   const deepLinkApplied =
     useRef(false);
 
@@ -181,10 +186,23 @@ export default function TeacherInterventionsPage() {
       );
 
       setSelected(
-        requested,
+        requestedTopic || requestedReason
+          ? {
+              ...requested,
+              priorityTopic: requestedTopic || requested.priorityTopic,
+              priorityTopicScore: Number.isFinite(requestedBaseline) && searchParams.get("baseline")
+                ? requestedBaseline
+                : requested.priorityTopicScore,
+              recommendation: requestedReason || requested.recommendation,
+            }
+          : requested,
       );
     });
   }, [
+    requestedTopic,
+    requestedReason,
+    requestedBaseline,
+    searchParams,
     loading,
     candidates,
     requestedStudentId,

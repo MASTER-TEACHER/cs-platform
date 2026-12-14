@@ -22,7 +22,7 @@ import {
   type ActionStudent,
 } from "@/lib/analytics/actionCentre";
 import { getTeacherAnalyticsPortfolio } from "@/services/analytics/teacherAnalyticsService";
-import { normaliseTopic } from "@/services/topicNormalisationService";
+import { lessonHrefForTopic } from "@/lib/curriculum/lessonLink";
 import { unitTitleOf } from "@/lib/question-bank/specReferences";
 
 type View = "students" | "topics" | "units";
@@ -38,12 +38,7 @@ const PRIORITY_STYLE: Record<ActionPriority, string> = {
 const barColour = (pct: number) => (pct >= 70 ? "bg-emerald-500" : pct >= 50 ? "bg-amber-400" : "bg-red-500");
 
 function lessonHref(topic: string): string | null {
-  try {
-    const id = normaliseTopic(topic).topicId;
-    return id ? `/learn/${encodeURIComponent(id)}` : null;
-  } catch {
-    return null;
-  }
+  return lessonHrefForTopic(topic);
 }
 
 const linkClass =
@@ -68,7 +63,7 @@ function QuickLinks({ ids, topic, qualification, board = "OCR", student }: { ids
         </Link>
       )}
       {student && (
-        <Link href={interventionHref(student, topic)} className={linkClass}>
+        <Link href={interventionHref(student, topic, student.weakTopics.find((t) => t.topic === topic))} className={linkClass}>
           Start intervention
         </Link>
       )}
