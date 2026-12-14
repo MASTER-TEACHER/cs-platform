@@ -11,6 +11,12 @@ import {
 import { ANALYTICS_EVIDENCE_WEIGHTS } from "@/data/analytics/analyticsConfig";
 import { getDefaultBoundarySet } from "@/data/analytics/gradeBoundaries";
 import { db } from "@/lib/firebase";
+import {
+  isMockEvidence,
+  mockPaperEvidence,
+  mockTopicEvidence,
+} from "@/lib/analytics/mockEvidence";
+import { fetchReleasedMocks } from "@/services/analytics/mockResultsClient";
 
 import { calculateEvidenceConfidence } from "@/services/analytics/confidenceAnalyticsService";
 import { calculateGradeProgress } from "@/services/analytics/gradeAnalyticsService";
@@ -777,6 +783,7 @@ export async function getRichStudentAnalytics(
     assignments,
     storedTarget,
     independentQuizEvidence,
+    releasedMocks,
   ] = await Promise.all([
     getDoc(
       doc(
@@ -784,6 +791,15 @@ export async function getRichStudentAnalytics(
         "users",
         cleanedStudentId,
       ),
+    ).catch(
+      (error) => {
+        console.warn(
+          "Student profile could not be loaded for analytics:",
+          error,
+        );
+
+        return null;
+      },
     ),
 
     getUnifiedStudentAssignments(
@@ -808,10 +824,17 @@ export async function getRichStudentAnalytics(
         return [];
       },
     ),
+
+    // Released, teacher-approved AI-marked mocks.
+    fetchReleasedMocks(
+      cleanedStudentId,
+    ).catch(
+      () => [],
+    ),
   ]);
 
   const profile =
-    profileSnapshot.exists()
+    profileSnapshot?.exists()
       ? (
           profileSnapshot.data() as
             Record<
@@ -868,6 +891,9 @@ export async function getRichStudentAnalytics(
   const evidence = [
     ...assignmentEvidence,
     ...independentQuizEvidence,
+    ...mockPaperEvidence(
+      releasedMocks,
+    ),
   ];
 
   const examQuestionEvidence =
@@ -917,10 +943,20 @@ export async function getRichStudentAnalytics(
           item !== null,
       );
 
+  // Mock topics feed mastery; the whole-paper mock records do not
+  // (they have no single topic).
+  const mockTopics =
+    mockTopicEvidence(releasedMocks)
+      .map((item): AnalyticsEvidence | null => {
+        const topic = resolveAnalyticsTopic(item.topic, item.title);
+        return topic ? { ...item, topic } : null;
+      })
+      .filter((item): item is AnalyticsEvidence => item !== null);
+
   const masteryEvidence =
     buildMasteryEvidence(
-      evidence,
-      normalisedExamQuestionEvidence,
+      evidence.filter((item) => !isMockEvidence(item)),
+      [...normalisedExamQuestionEvidence, ...mockTopics],
     );
 
   /*

@@ -13,7 +13,21 @@ export async function GET(request: Request) {
   try {
     const actor = await requireAuthenticatedUser(request);
     const role = actor.role.toLowerCase();
-    const requested = new URL(request.url).searchParams.get("studentId") ?? "";
+    const params = new URL(request.url).searchParams;
+    // Teacher-wide view: every result this teacher has released (used by
+    // class analytics and the Action Centre to avoid one call per student).
+    if (params.get("scope") === "teacher") {
+      if (!["teacher", "admin"].includes(role)) {
+        return NextResponse.json({ error: "Access denied." }, { status: 403, headers });
+      }
+      const all = await releasedCollection.where("teacherId", "==", actor.uid).limit(2000).get();
+      const results = all.docs.map(d => {
+        const data = d.data();
+        return { ...data.result, studentId: data.studentId, releasedAt: data.releasedAt?.toDate?.()?.toISOString?.() ?? null };
+      });
+      return NextResponse.json({ results }, { headers });
+    }
+    const requested = params.get("studentId") ?? "";
     let studentId = actor.uid;
     if (requested && requested !== actor.uid) {
       if (!["teacher", "admin"].includes(role) || !/^[A-Za-z0-9_-]{1,200}$/.test(requested)) {

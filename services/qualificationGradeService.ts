@@ -1,3 +1,7 @@
+import {
+  A_LEVEL_INDICATIVE_BOUNDARIES,
+  GCSE_INDICATIVE_BOUNDARIES,
+} from "@/data/analytics/gradeBoundaries";
 import type { Qualification } from "@/types/user";
 
 /*
@@ -15,25 +19,18 @@ export function indicativeGradeFromPercentage(
     Math.min(100, Math.round(percentage)),
   );
 
-  if (qualification === "A_LEVEL") {
-    if (value >= 90) return "A*";
-    if (value >= 80) return "A";
-    if (value >= 70) return "B";
-    if (value >= 60) return "C";
-    if (value >= 50) return "D";
-    if (value >= 40) return "E";
-    return "U";
-  }
+  // One set of bands across the platform (calibrated to recent OCR series).
+  const set =
+    qualification === "A_LEVEL"
+      ? A_LEVEL_INDICATIVE_BOUNDARIES
+      : GCSE_INDICATIVE_BOUNDARIES;
+  const grade = [...set.boundaries]
+    .sort((a, b) => b.minimumPercentage - a.minimumPercentage)
+    .find((band) => value >= band.minimumPercentage)?.grade;
 
-  if (value >= 90) return "9";
-  if (value >= 80) return "8";
-  if (value >= 70) return "7";
-  if (value >= 60) return "6";
-  if (value >= 50) return "5";
-  if (value >= 40) return "4";
-  if (value >= 30) return "3";
-  if (value >= 20) return "2";
-  return "1";
+  if (qualification === "A_LEVEL") return grade || "U";
+  // GCSE progress views have always shown 1 as the lowest band.
+  return !grade || grade === "U" ? "1" : grade;
 }
 
 export function isIndicativeGradeForQualification(

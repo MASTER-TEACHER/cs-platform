@@ -192,18 +192,42 @@ export default function TeacherInterventionsPage() {
     requestedClassName,
   ]);
 
-  const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
+  // Every word must match somewhere (name, class, topic, grade, recommendation).
+  const terms = useMemo(
+    () => search.toLowerCase().split(/\s+/).filter(Boolean),
+    [search],
+  );
 
-    return candidates.filter(
-      (candidate) =>
-        (!term ||
-          candidate.student.name.toLowerCase().includes(term) ||
-          candidate.priorityTopic.toLowerCase().includes(term) ||
-          candidate.className.toLowerCase().includes(term)) &&
-        (priority === "all" || candidate.priority === priority),
-    );
-  }, [candidates, priority, search]);
+  const filtered = useMemo(() => {
+    return candidates.filter((candidate) => {
+      if (priority !== "all" && candidate.priority !== priority) return false;
+      if (!terms.length) return true;
+      const haystack = [
+        candidate.student?.name,
+        candidate.student?.email,
+        candidate.className,
+        candidate.priorityTopic,
+        candidate.predictedGrade,
+        candidate.recommendation,
+        candidate.priority,
+      ]
+        .map((value) => (typeof value === "string" ? value : String(value ?? "")))
+        .join(" ")
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
+  }, [candidates, priority, terms]);
+
+  const filteredInterventions = useMemo(() => {
+    if (!terms.length) return interventions;
+    return interventions.filter((intervention) => {
+      const haystack = [intervention.studentName, intervention.topic, intervention.status]
+        .map((value) => (typeof value === "string" ? value : String(value ?? "")))
+        .join(" ")
+        .toLowerCase();
+      return terms.every((term) => haystack.includes(term));
+    });
+  }, [interventions, terms]);
 
   const effectivenessSources = useMemo(
     () =>
@@ -305,6 +329,8 @@ export default function TeacherInterventionsPage() {
         onSearchChange={setSearch}
         priority={priority}
         onPriorityChange={setPriority}
+        resultCount={filtered.length}
+        totalCount={candidates.length}
       />
 
       <InterventionActionContext />
@@ -361,6 +387,15 @@ export default function TeacherInterventionsPage() {
             </thead>
 
             <tbody>
+              {!filtered.length && (
+                <tr>
+                  <td colSpan={6} className="p-6 text-center text-sm text-slate-500">
+                    {candidates.length
+                      ? "No students match this search. Try a first name, class or topic, or clear the search."
+                      : "No students to recommend yet. Students appear here once they are in one of your classes and have completed work."}
+                  </td>
+                </tr>
+              )}
               {filtered.map((candidate) => (
                 <InterventionStudentRow
                   key={`${candidate.student.uid}-${candidate.className}`}
@@ -392,8 +427,8 @@ export default function TeacherInterventionsPage() {
         </div>
 
         <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {interventions.length ? (
-            interventions.map((intervention) => {
+          {filteredInterventions.length ? (
+            filteredInterventions.map((intervention) => {
               const reviewing = selectedImpactId === intervention.id;
 
               return (
@@ -451,7 +486,7 @@ export default function TeacherInterventionsPage() {
             })
           ) : (
             <p className="text-slate-500">
-              No interventions yet.
+              {interventions.length ? "No interventions match this search." : "No interventions yet."}
             </p>
           )}
         </div>

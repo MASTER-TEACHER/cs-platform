@@ -17,6 +17,12 @@ import {
 } from "@/data/analytics/gradeBoundaries";
 import { db } from "@/lib/firebase";
 import {
+  mockPaperEvidence,
+  mockTopicEvidence,
+  type ReleasedMock,
+} from "@/lib/analytics/mockEvidence";
+import { fetchTeacherReleasedMocks } from "@/services/analytics/mockResultsClient";
+import {
   getTeacherClasses,
   type TeacherClass,
 } from "@/services/classService";
@@ -334,7 +340,26 @@ type TeacherClassEvidenceBundle = {
   examAssignmentsSnapshot: QuerySnapshot<DocumentData>;
   examSubmissionsSnapshot: QuerySnapshot<DocumentData>;
   resourceAssignmentsSnapshot: QuerySnapshot<DocumentData>;
+  /** Released AI-marked mocks for this teacher's students. */
+  mocksByStudent: Map<string, ReleasedMock[]>;
 };
+
+/*
+ * One denied or failed source (for example a legacy document without a
+ * classId) must not blank the whole analytics view with
+ * "Missing or insufficient permissions". It is logged and treated as empty.
+ */
+async function safeSnapshot(
+  label: string,
+  loader: Promise<QuerySnapshot<DocumentData>>,
+): Promise<QuerySnapshot<DocumentData>> {
+  try {
+    return await loader;
+  } catch (error) {
+    console.warn(`[Teacher analytics] ${label} unavailable:`, error);
+    return { docs: [], size: 0, empty: true, forEach: () => undefined } as unknown as QuerySnapshot<DocumentData>;
+  }
+}
 
 async function getTeacherClassEvidenceBundle({
   teacherId,
@@ -350,37 +375,42 @@ async function getTeacherClassEvidenceBundle({
     examSubmissionsSnapshot,
     resourceAssignmentsSnapshot,
   ] = await Promise.all([
-    getDocs(
+    safeSnapshot("quiz assignments", getDocs(
       query(
         collection(db, "assignments"),
         where("teacherId", "==", teacherId),
       ),
-    ),
-    getDocs(
+    )),
+    safeSnapshot("quiz results", getDocs(
       query(
         collection(db, "assignmentResults"),
         where("classId", "==", classItem.id),
       ),
-    ),
-    getDocs(
+    )),
+    safeSnapshot("exam assignments", getDocs(
       query(
         collection(db, "examAssignments"),
         where("teacherId", "==", teacherId),
       ),
-    ),
-    getDocs(
+    )),
+    safeSnapshot("exam submissions", getDocs(
       query(
         collection(db, "examSubmissions"),
         where("classId", "==", classItem.id),
       ),
-    ),
-    getDocs(
+    )),
+    safeSnapshot("class assignments", getDocs(
       query(
         collection(db, "classAssignments"),
         where("teacherId", "==", teacherId),
       ),
-    ),
+    )),
   ]);
+
+  const mocksByStudent =
+    await fetchTeacherReleasedMocks().catch(
+      () => new Map<string, ReleasedMock[]>(),
+    );
 
   return {
     quizAssignmentsSnapshot,
@@ -388,6 +418,7 @@ async function getTeacherClassEvidenceBundle({
     examAssignmentsSnapshot,
     examSubmissionsSnapshot,
     resourceAssignmentsSnapshot,
+    mocksByStudent,
   };
 }
 
@@ -981,6 +1012,19 @@ async function getTeacherOwnedStudentAnalytics({
           ) * 100,
         )
       : 0;
+
+  /*
+   * Released AI-marked mocks: whole papers anchor the working grade and
+   * their tagged topics feed topic mastery.
+   */
+  const releasedMocks =
+    evidenceBundle.mocksByStudent.get(studentId) ?? [];
+  evidence.push(
+    ...mockPaperEvidence(releasedMocks),
+  );
+  examQuestionEvidence.push(
+    ...mockTopicEvidence(releasedMocks),
+  );
 
   const grade =
     calculateGradeProgress({

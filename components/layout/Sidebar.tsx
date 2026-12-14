@@ -72,6 +72,7 @@ const teacherLinks: SidebarLink[] = [
   { href: "/teacher/content", label: "Content Hub", group: "Teaching" },
   { href: "/teacher/resources", label: "Resource Library", group: "Teaching" },
   { href: "/teacher/assistant", label: "AI Teacher Assistant", group: "Teaching" },
+  { href: "/teacher/action-centre", label: "Action Centre", group: "Marking & insight" },
   { href: "/teacher/marking-centre", label: "AI Examination Marking", group: "Marking & insight" },
   { href: "/teacher/analytics", label: "Analytics", group: "Marking & insight" },
   { href: "/teacher/knowledge-map", label: "Class Knowledge Map", group: "Marking & insight" },

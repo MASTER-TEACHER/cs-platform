@@ -5,6 +5,9 @@ import {
   getDocs,
   query,
   Timestamp,
+  type DocumentData,
+  type QueryDocumentSnapshot,
+  type QuerySnapshot,
   where,
 } from "firebase/firestore";
 
@@ -289,6 +292,124 @@ function buildRecommendations(
   return recommendations;
 }
 
+type DocsLike = { docs: QueryDocumentSnapshot<DocumentData>[] };
+
+async function settledDocs(
+  label: string,
+  loaders: Promise<QuerySnapshot<DocumentData>>[],
+): Promise<DocsLike> {
+  const results = await Promise.allSettled(loaders);
+  const seen = new Set<string>();
+  const docs: QueryDocumentSnapshot<DocumentData>[] = [];
+  for (const result of results) {
+    if (result.status === "rejected") {
+      console.warn(`[Student analytics] ${label} unavailable:`, result.reason);
+      continue;
+    }
+    for (const document of result.value.docs) {
+      if (seen.has(document.ref.path)) continue;
+      seen.add(document.ref.path);
+      docs.push(document);
+    }
+  }
+  return { docs };
+}
+
+type TeacherClassBundle = {
+  classes: QueryDocumentSnapshot<DocumentData>[];
+  sources: Record<string, QueryDocumentSnapshot<DocumentData>[]>;
+};
+
+const CLASS_SOURCES = [
+  "classAssignments",
+  "assignments",
+  "assignmentResults",
+  "examAssignments",
+  "examSubmissions",
+] as const;
+
+// The class-level evidence is the same for every learner in a class, so it
+// is loaded once per teacher and reused (briefly) across a page of students.
+const bundleCache = new Map<string, { at: number; bundle: Promise<TeacherClassBundle> }>();
+const BUNDLE_TTL_MS = 60_000;
+
+export function clearStudentAnalyticsCache() {
+  bundleCache.clear();
+}
+
+async function loadTeacherClassBundle(teacherId: string): Promise<TeacherClassBundle> {
+  const cached = bundleCache.get(teacherId);
+  if (cached && Date.now() - cached.at < BUNDLE_TTL_MS) return cached.bundle;
+
+  const bundle = (async () => {
+    const classes = await settledDocs("classes", [
+      getDocs(query(collection(db, "classes"), where("teacherId", "==", teacherId))),
+      getDocs(query(collection(db, "classes"), where("coTeacherIds", "array-contains", teacherId))),
+    ]);
+    const classIds = classes.docs.map((classDocument) => classDocument.id);
+    const loaded = await Promise.all(
+      CLASS_SOURCES.map((name) =>
+        settledDocs(
+          name,
+          classIds.map((classId) =>
+            getDocs(query(collection(db, name), where("classId", "==", classId))),
+          ),
+        ),
+      ),
+    );
+    const sources: TeacherClassBundle["sources"] = {};
+    CLASS_SOURCES.forEach((name, index) => {
+      sources[name] = loaded[index].docs;
+    });
+    return { classes: classes.docs, sources };
+  })();
+
+  bundleCache.set(teacherId, { at: Date.now(), bundle });
+  bundle.catch(() => bundleCache.delete(teacherId));
+  return bundle;
+}
+
+async function loadTeacherScopedEvidence(
+  teacherId: string,
+  studentId: string,
+  student: StudentDirectoryRecord,
+) {
+  const studentClassIds = new Set(student.classIds);
+  const bundle = await loadTeacherClassBundle(teacherId);
+
+  // Only the teacher's classes that actually contain this student.
+  const classDocs = bundle.classes.filter((classDocument) => {
+    const data = classDocument.data();
+    const members = Array.isArray(data.studentIds) ? data.studentIds : [];
+    return members.includes(studentId) || studentClassIds.has(classDocument.id);
+  });
+  const classIds = new Set(classDocs.map((classDocument) => classDocument.id));
+
+  // The rest of the analytics filters by the student's class list.
+  for (const id of classIds) {
+    if (!student.classIds.includes(id)) student.classIds.push(id);
+  }
+
+  const inClasses = (name: string): DocsLike => ({
+    docs: (bundle.sources[name] || []).filter((document) =>
+      classIds.has(String(document.data().classId || "")),
+    ),
+  });
+  const forStudent = (snapshot: DocsLike): DocsLike => ({
+    docs: snapshot.docs.filter((document) => document.data().studentId === studentId),
+  });
+
+  return {
+    classesSnapshot: { docs: classDocs } as DocsLike,
+    resourceAssignmentsSnapshot: inClasses("classAssignments"),
+    // Callers expect a list of snapshots here.
+    quizAssignmentsSnapshot: [inClasses("assignments")],
+    quizResultsSnapshot: forStudent(inClasses("assignmentResults")),
+    examAssignmentsSnapshot: inClasses("examAssignments"),
+    examSubmissionsSnapshot: forStudent(inClasses("examSubmissions")),
+  };
+}
+
 export async function getStudentAnalytics(
   studentId: string,
   teacherId: string,
@@ -307,61 +428,27 @@ export async function getStudentAnalytics(
     return null;
   }
 
-  const [
+  /*
+   * PERMISSION-SAFE LOADING
+   *
+   * Firestore rejects a whole query when the rules cannot prove every
+   * matching document is readable. Queries such as
+   * "examSubmissions where studentId == X" could not be proven for a
+   * teacher, which surfaced as "Missing or insufficient permissions".
+   *
+   * Every query below is scoped to ONE class the teacher owns or
+   * co-teaches (classId == c), which the rules verify via managesClass().
+   * Each source also fails independently so one denied source never
+   * blanks the whole student page.
+   */
+  const {
     classesSnapshot,
     resourceAssignmentsSnapshot,
     quizAssignmentsSnapshot,
     quizResultsSnapshot,
     examAssignmentsSnapshot,
     examSubmissionsSnapshot,
-  ] = await Promise.all([
-    getDocs(
-      query(
-        collection(db, "classes"),
-        where("studentIds", "array-contains", cleanedStudentId),
-        ...(student.schoolId ? [where("schoolId", "==", student.schoolId)] : []),
-      ),
-    ),
-
-    getDocs(
-      query(
-        collection(db, "classAssignments"),
-        where("studentIds", "array-contains", cleanedStudentId),
-      ),
-    ),
-
-    Promise.all(
-      student.classIds.map((classId) =>
-        getDocs(
-          query(
-            collection(db, "assignments"),
-            where("classId", "==", classId),
-          ),
-        ),
-      ),
-    ),
-
-    getDocs(
-      query(
-        collection(db, "assignmentResults"),
-        where("studentId", "==", cleanedStudentId),
-      ),
-    ),
-
-    getDocs(
-      query(
-        collection(db, "examAssignments"),
-        where("studentIds", "array-contains", cleanedStudentId),
-      ),
-    ),
-
-    getDocs(
-      query(
-        collection(db, "examSubmissions"),
-        where("studentId", "==", cleanedStudentId),
-      ),
-    ),
-  ]);
+  } = await loadTeacherScopedEvidence(cleanedTeacherId, cleanedStudentId, student);
 
   const studentClassIdSet = new Set(student.classIds);
 
@@ -405,9 +492,9 @@ export async function getStudentAnalytics(
 
       const progressSnapshot = await getDoc(
         doc(db, "assignmentProgress", progressId),
-      );
+      ).catch(() => null);
 
-      const progress = progressSnapshot.exists()
+      const progress = progressSnapshot?.exists()
         ? progressSnapshot.data()
         : null;
 

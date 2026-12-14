@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import Card from "@/components/ui/Card";
 import type { GeneratedQuiz } from "@/types/generatedQuiz";
 
@@ -126,11 +128,33 @@ export default function EditableQuizPreview({
         </div>
 
         {savedQuizId && (
-          <p className="mt-4 text-sm font-semibold text-green-700">
-            Quiz saved successfully. Reference: {savedQuizId}
-          </p>
+          <div className="mt-4 flex flex-wrap items-center gap-3">
+            <p className="text-sm font-semibold text-green-700">
+              Quiz saved successfully. Reference: {savedQuizId}
+            </p>
+            <AssignSavedQuizLink quizId={savedQuizId} />
+          </div>
         )}
       </Card>
     </div>
+  );
+}
+
+// After saving, go straight to assigning it. Students chosen in the
+// Action Centre (?students=...) carry through to the wizard.
+function AssignSavedQuizLink({ quizId }: { quizId: string }) {
+  const searchParams = useSearchParams();
+  const params = new URLSearchParams({ quizId });
+  for (const key of ["students", "topic", "source"]) {
+    const value = searchParams.get(key);
+    if (value) params.set(key, value);
+  }
+  return (
+    <Link
+      href={`/teacher/assignment-wizard?${params}`}
+      className="rounded-xl bg-teal-600 px-4 py-2 text-sm font-black text-white hover:bg-teal-700"
+    >
+      Assign this quiz →
+    </Link>
   );
 }

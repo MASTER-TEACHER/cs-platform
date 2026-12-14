@@ -60,6 +60,14 @@ export default function AssignmentWizardPage() {
   const interventionTopic = searchParams.get("topic");
   const interventionId = searchParams.get("interventionId");
 
+  // Action Centre hand-off: ?students=a,b,c&topic=... preselects those learners.
+  const handoffStudentIds = (searchParams.get("students") || "")
+    .split(",")
+    .map((id) => id.trim())
+    .filter((id) => /^[A-Za-z0-9_-]{1,128}$/.test(id))
+    .slice(0, 200);
+  const handoffKey = handoffStudentIds.join(",");
+
   const isInterventionReassessment =
     assignmentSource === "intervention-review" &&
     Boolean(interventionStudentId) &&
@@ -201,6 +209,30 @@ export default function AssignmentWizardPage() {
           }));
         }
 
+        if (handoffKey) {
+          const wanted = handoffKey.split(",");
+          const known = new Set(
+            loadedClasses.flatMap((classItem) => classItem.studentIds),
+          );
+          const selected = wanted.filter((id) => known.has(id));
+          if (selected.length) {
+            setWizardData((current) => ({
+              ...current,
+              recipientMode: "students",
+              selectedClassIds: [],
+              selectedStudentIds:
+                current.selectedStudentIds.length > 0
+                  ? current.selectedStudentIds
+                  : selected,
+              instructions:
+                current.instructions ||
+                (interventionTopic
+                  ? `Targeted practice on ${interventionTopic}, based on your recent quizzes and mock exam.`
+                  : "Targeted practice based on your recent quizzes and mock exam."),
+            }));
+          }
+        }
+
         setClasses(loadedClasses);
         setLoadingClasses(false);
       },
@@ -224,6 +256,7 @@ export default function AssignmentWizardPage() {
     isInterventionReassessment,
     interventionStudentId,
     interventionTopic,
+    handoffKey,
   ]);
 
   useEffect(() => {
@@ -883,6 +916,14 @@ export default function AssignmentWizardPage() {
             Choose the intended recipients in Step 2, then return to the intervention impact review after new evidence is available.
           </p>
         </Card>
+      )}
+
+      {handoffKey && (
+        <div className="rounded-2xl border border-teal-200 bg-teal-50 p-4 text-sm text-teal-900">
+          <strong>From the Action Centre:</strong>{" "}
+          {handoffStudentIds.length} student{handoffStudentIds.length === 1 ? "" : "s"} preselected
+          {interventionTopic ? ` for ${interventionTopic}` : ""}. Choose a lesson, quiz or paper below, then check the students on the next step.
+        </div>
       )}
 
       <WizardProgress
