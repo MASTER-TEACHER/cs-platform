@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { DEMO_BOOKING_URL, DEMO_IS_EXTERNAL } from "@/lib/marketing/demoBooking";
 
 export const metadata: Metadata = {
   title: "Pricing",
@@ -32,6 +33,21 @@ export default function PricingPage() {
         <div className="mt-6 grid gap-6 lg:grid-cols-3">{studentPlans.map((p) => <Plan key={p.name} {...p} />)}</div>
 
         <div className="mt-16"><Header eyebrow="Schools" title="Whole-department Computer Science access." /></div>
+        <div className="mt-6 flex flex-col gap-4 rounded-3xl border border-indigo-200 bg-white p-6 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 className="text-lg font-black text-slate-950">Try it free for 14 days, or see it first</h3>
+            <p className="mt-1 text-sm text-slate-600">No payment card needed for the school trial. Prefer a walkthrough? Book a 15-minute demo with AI mock marking on real scripts.</p>
+          </div>
+          <div className="flex shrink-0 flex-wrap gap-3">
+            <Link href="/teacher-access" className="rounded-xl bg-indigo-600 px-5 py-3 font-black text-white hover:bg-indigo-700">Start school trial</Link>
+            {DEMO_IS_EXTERNAL ? (
+              <a href={DEMO_BOOKING_URL} target="_blank" rel="noopener noreferrer" className="rounded-xl border border-indigo-300 px-5 py-3 font-black text-indigo-700 hover:bg-indigo-50">Book a 15-minute demo</a>
+            ) : (
+              <Link href={DEMO_BOOKING_URL} className="rounded-xl border border-indigo-300 px-5 py-3 font-black text-indigo-700 hover:bg-indigo-50">Book a 15-minute demo</Link>
+            )}
+          </div>
+        </div>
+        <p className="mt-4 rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-900"><strong>Data protection:</strong> mock marking uses anonymous candidate codes only, so student names are never sent to the AI. Results reach students only when a teacher releases them. Processed under UK GDPR; see our <Link href="/privacy" className="font-bold underline">privacy notice</Link>.</p>
         <div className="mt-6 grid gap-6 lg:grid-cols-3">{schoolPlans.map((p) => <Plan key={p.name} {...p} action="Teacher & school access" href="/teacher-access" />)}</div>
 
         <div className="mt-10 rounded-3xl border border-blue-200 bg-blue-50 p-7"><h2 className="text-2xl font-black">Already have an account?</h2><p className="mt-2 text-slate-700">Individual Premium is purchased from the Upgrade page after login. School billing is managed from the authorised teacher workspace.</p><div className="mt-5 flex flex-wrap gap-3"><Link href="/login" className="rounded-xl bg-blue-600 px-6 py-3 font-black text-white">Login</Link><Link href="/about" className="rounded-xl border border-blue-300 bg-white px-6 py-3 font-black text-blue-700">About CS Master</Link></div></div>
