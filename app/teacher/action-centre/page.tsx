@@ -22,6 +22,7 @@ import {
   type ActionStudent,
 } from "@/lib/analytics/actionCentre";
 import { getTeacherAnalyticsPortfolio } from "@/services/analytics/teacherAnalyticsService";
+import TailoredInterventionsModal from "@/components/teacher/actionCentre/TailoredInterventionsModal";
 import { lessonHrefForTopic } from "@/lib/curriculum/lessonLink";
 import { unitTitleOf } from "@/lib/question-bank/specReferences";
 
@@ -72,7 +73,7 @@ function QuickLinks({ ids, topic, qualification, board = "OCR", student }: { ids
 }
 
 export default function ActionCentrePage() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, profile, loading: authLoading } = useAuth();
   const [data, setData] = useState<ActionCentreData | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
@@ -81,6 +82,7 @@ export default function ActionCentrePage() {
   const [priorityFilter, setPriorityFilter] = useState<"all" | ActionPriority>("all");
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [planning, setPlanning] = useState(false);
 
   useEffect(() => {
     if (authLoading || !user?.uid) return;
@@ -257,17 +259,40 @@ export default function ActionCentrePage() {
 
       {view === "students" && (
         <>
-          {selectedIds.length > 0 && (
-            <div className="sticky top-2 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-teal-200 bg-teal-50 p-4 shadow-sm">
-              <p className="text-sm font-black text-teal-900">{selectedIds.length} selected</p>
-              <Link href={assignHref(selectedIds, "")} className={primaryLinkClass}>
-                Assign to selected
-              </Link>
-              <button type="button" onClick={() => setSelected(new Set())} className={linkClass}>
-                Clear selection
-              </button>
-            </div>
-          )}
+          <div className="sticky top-2 z-10 flex flex-wrap items-center gap-3 rounded-2xl border border-teal-200 bg-teal-50 p-4 shadow-sm">
+            <label className="flex items-center gap-2 text-sm font-black text-teal-900">
+              <input
+                type="checkbox"
+                className="h-4 w-4"
+                checked={students.length > 0 && selectedIds.length === students.length}
+                ref={(el) => {
+                  if (el) el.indeterminate = selectedIds.length > 0 && selectedIds.length < students.length;
+                }}
+                onChange={(e) => setSelected(e.target.checked ? new Set(students.map((st) => st.studentId)) : new Set())}
+                aria-label="Select all students shown"
+              />
+              Select all ({students.length})
+            </label>
+            <span className="text-sm text-teal-900">{selectedIds.length} selected</span>
+            <button
+              type="button"
+              disabled={!selectedIds.length}
+              onClick={() => setPlanning(true)}
+              className={`${primaryLinkClass} disabled:cursor-not-allowed disabled:opacity-50`}
+            >
+              ✨ Create tailored interventions{selectedIds.length ? ` (${selectedIds.length})` : ""}
+            </button>
+            {selectedIds.length > 0 && (
+              <>
+                <Link href={assignHref(selectedIds, "")} className={linkClass}>
+                  Assign the same work to all
+                </Link>
+                <button type="button" onClick={() => setSelected(new Set())} className={linkClass}>
+                  Clear
+                </button>
+              </>
+            )}
+          </div>
 
           {!students.length && <Card className="rounded-3xl p-6 text-sm text-slate-500">No students match these filters.</Card>}
 
@@ -417,6 +442,15 @@ export default function ActionCentrePage() {
             );
           })}
         </div>
+      )}
+      {planning && user && (
+        <TailoredInterventionsModal
+          students={(data?.students ?? []).filter((st) => selectedIds.includes(st.studentId))}
+          teacherId={user.uid}
+          teacherName={profile?.name || user.displayName || "Teacher"}
+          onClose={() => setPlanning(false)}
+          onDone={() => setSelected(new Set())}
+        />
       )}
     </div>
   );

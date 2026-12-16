@@ -93,8 +93,7 @@ function buildSteps(input: CreateInterventionInput): InterventionStep[] {
       "lesson",
       `Review ${input.topic}`,
       "Revisit the core knowledge and examples.",
-      input.lessonHref?.trim() ||
-        `/learn?search=${encodeURIComponent(input.topic)}`,
+      input.lessonHref?.trim() || "/learn",
     );
   if (input.pathway === "quiz" || input.pathway === "complete")
     add(
@@ -182,6 +181,90 @@ export async function createIntervention(
     completedAt: null,
   });
   return ref.id;
+}
+
+/**
+ * Create an intervention with its own steps (used by the Action Centre's
+ * tailored plans). Same record shape as createIntervention, so the student's
+ * revision plan and the teacher's interventions page show it as usual.
+ * Returns null (and creates nothing) when an active intervention for the
+ * same student and topic already exists.
+ */
+export async function createTailoredIntervention(input: {
+  teacherId: string;
+  teacherName?: string;
+  studentId: string;
+  studentName: string;
+  classId?: string;
+  className?: string;
+  title: string;
+  topic: string;
+  reason: string;
+  priority: CreateInterventionInput["priority"];
+  baselineScore: number;
+  dueDate: Date;
+  steps: { type: InterventionStep["type"]; title: string; description: string; href: string }[];
+  existing?: { studentId: string; topic: string; status: string }[];
+}): Promise<string | null> {
+  const teacherId = input.teacherId.trim();
+  const studentId = input.studentId.trim();
+  if (!teacherId || !studentId || !input.topic.trim() || !input.steps.length) {
+    throw new Error("Teacher, student, topic and steps are required.");
+  }
+  const topicKey = input.topic.trim().toLowerCase();
+  const existing =
+    input.existing ??
+    (
+      await getDocs(
+        query(collection(db, "interventions"), where("teacherId", "==", teacherId), where("studentId", "==", studentId)),
+      )
+    ).docs.map((d) => ({ studentId, topic: String(d.data().topic || ""), status: String(d.data().status || "") }));
+  if (existing.some((e) => e.studentId === studentId && e.status === "active" && e.topic.trim().toLowerCase() === topicKey)) {
+    return null;
+  }
+  const baselineScore = clamp(input.baselineScore);
+  const now = Date.now();
+  const ref = await addDoc(collection(db, "interventions"), {
+    teacherId,
+    teacherName: input.teacherName?.trim() || "Teacher",
+    studentId,
+    studentName: input.studentName.trim() || "Student",
+    studentEmail: "",
+    classId: input.classId?.trim() || "",
+    className: input.className?.trim() || "",
+    title: input.title.trim().slice(0, 160),
+    topic: input.topic.trim().slice(0, 160),
+    reason: input.reason.trim().slice(0, 1500),
+    priority: input.priority,
+    status: "active",
+    baselineScore,
+    currentScore: baselineScore,
+    impact: 0,
+    dueDate: Timestamp.fromDate(input.dueDate),
+    steps: input.steps.slice(0, 8).map((step, index) => ({
+      id: `${step.type}-${now}-${index}`,
+      type: step.type,
+      title: step.title.slice(0, 160),
+      description: step.description.slice(0, 600),
+      href: step.href.slice(0, 300),
+      sourceId: "",
+      sourceCollection: "",
+      status: "not_started",
+      xpReward: 25,
+      completedAt: null,
+    })),
+    source: "action-centre",
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    completedAt: null,
+  });
+  return ref.id;
+}
+
+/** Every intervention this teacher has made (for duplicate checks in bulk). */
+export async function getTeacherInterventionKeys(teacherId: string) {
+  const snap = await getDocs(query(collection(db, "interventions"), where("teacherId", "==", teacherId.trim())));
+  return snap.docs.map((d) => ({ studentId: String(d.data().studentId || ""), topic: String(d.data().topic || ""), status: String(d.data().status || "") }));
 }
 
 export async function getInterventionById(
