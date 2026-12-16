@@ -80,6 +80,7 @@ const studentRoutePrefixes = [
   "/join-school",
   "/knowledge-map",
   "/learn",
+  "/lessons",
   "/notifications",
   "/profile",
   "/programming",

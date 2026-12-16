@@ -35,6 +35,7 @@ const studentLinks: SidebarLink[] = [
   { href: "/notifications", label: "Notifications" },
   { href: "/exam", label: "Exam Mode" },
   { href: "/learn", label: "Learn" },
+  { href: "/lessons", label: "My Lessons" },
   {
     href: "/a-level-practice",
     label: "A-Level Practice",
@@ -70,6 +71,7 @@ const teacherLinks: SidebarLink[] = [
   { href: "/teacher/assignments", label: "Assignments", group: "Teaching" },
   { href: "/teacher/exam-assignments", label: "Exam Assignments", group: "Teaching" },
   { href: "/teacher/content", label: "Content Hub", group: "Teaching" },
+  { href: "/teacher/lessons", label: "Lesson Library", group: "Teaching" },
   { href: "/teacher/resources", label: "Resource Library", group: "Teaching" },
   { href: "/teacher/assistant", label: "AI Teacher Assistant", group: "Teaching" },
   { href: "/teacher/action-centre", label: "Action Centre", group: "Marking & insight" },

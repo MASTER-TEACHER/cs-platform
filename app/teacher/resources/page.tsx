@@ -404,6 +404,16 @@ export default function TeacherResourcesPage() {
 
   return (
     <main className="mx-auto w-full max-w-7xl space-y-8 px-4 py-6 sm:px-6 lg:px-8">
+      <Link
+        href="/teacher/lessons"
+        className="flex flex-col gap-2 rounded-3xl border border-indigo-200 bg-indigo-50 p-5 transition hover:border-indigo-400 sm:flex-row sm:items-center sm:justify-between"
+      >
+        <span>
+          <span className="block text-lg font-black text-indigo-950">Lesson Library: teach from CS Master</span>
+          <span className="block text-sm text-indigo-900">Upload your PowerPoints or build lessons with AI, then present them with your clicker and share them with classes.</span>
+        </span>
+        <span className="shrink-0 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-black text-white">Open Lesson Library →</span>
+      </Link>
       <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-700 via-indigo-600 to-sky-600 p-6 text-white shadow-lg sm:p-8">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
           <div>

@@ -340,3 +340,29 @@ export async function suggestQuestionTopics(questionText: string, questions: { i
     return {};
   }
 }
+
+/**
+ * General JSON request to the configured model (lesson builder etc.).
+ * Usage is recorded against the current beginUsage scope. Throws
+ * AUTO_NO_KEY / AUTO_PROVIDER / AUTO_INVALID.
+ */
+export async function requestJson(system: string, user: string, options: { model?: string; maxTokens?: number } = {}): Promise<unknown> {
+  const model = options.model?.trim() || process.env.LESSON_BUILDER_MODEL?.trim() || process.env.MARKING_CENTRE_STRUCTURE_MODEL?.trim() || "gpt-4.1";
+  let raw: string;
+  if (model.startsWith("claude")) raw = await postAnthropic(model, system, user);
+  else {
+    const key = process.env.OPENAI_API_KEY?.trim();
+    if (!key) throw new Error("AUTO_NO_KEY");
+    raw = await postOpenAI(key, JSON.stringify({
+      model, temperature: 0.4, max_tokens: options.maxTokens ?? 16000, response_format: { type: "json_object" },
+      messages: [{ role: "system", content: system }, { role: "user", content: user }],
+    }));
+  }
+  const envelope = JSON.parse(raw) as { choices?: { finish_reason?: string; message?: { content?: string | null } }[]; usage?: Parameters<typeof recordUsage>[1] };
+  if (!model.startsWith("claude")) recordUsage(model, envelope.usage);
+  try {
+    return JSON.parse(envelope.choices?.[0]?.message?.content ?? "");
+  } catch {
+    throw new Error("AUTO_INVALID");
+  }
+}
