@@ -5,7 +5,7 @@
 // on the board stay in step.
 
 import { Fragment, useMemo, useState, type ReactNode } from "react";
-import type { Block } from "@/lib/lessons/schema";
+import { codeLineSteps, type Block } from "@/lib/lessons/schema";
 
 export type RevealApi = {
   isRevealed: (step: string) => boolean;
@@ -140,12 +140,9 @@ function BlockView({ block, path, api }: { block: Block; path: string; api: Reve
       );
     }
     case "code":
-      return (
-        <figure>
-          <pre className="overflow-x-auto rounded-2xl bg-slate-900 p-5 font-mono text-[0.85em] leading-relaxed text-slate-100">{block.code}</pre>
-          {block.caption && <figcaption className="mt-2 text-sm text-slate-500">{block.caption}</figcaption>}
-        </figure>
-      );
+      return <CodeBlock block={block} path={path} api={api} />;
+    case "trace":
+      return <TraceTable block={block} path={path} api={api} />;
     case "objectives":
       return (
         <div className="space-y-3">
@@ -363,6 +360,111 @@ function Exit({ block }: { block: Extract<Block, { type: "exit" }> }) {
           </button>
         ))}
       </div>
+    </div>
+  );
+}
+
+/* ---------------- Computer Science blocks ---------------- */
+
+/** Code with line numbers. With revealLines, each click shows the next line. */
+function CodeLines({ code, visible, highlight }: { code: string; visible: number; highlight?: number | null }) {
+  const lines = code.split("\n");
+  return (
+    <pre className="overflow-x-auto rounded-2xl bg-slate-900 py-4 font-mono text-[0.85em] leading-relaxed text-slate-100">
+      {lines.map((line, i) => {
+        const hidden = i >= visible;
+        const current = highlight === i + 1;
+        return (
+          <div
+            key={i}
+            className={`flex px-4 ${current ? "bg-amber-400/25 ring-1 ring-amber-300/60" : ""} ${hidden ? "opacity-0" : "lesson-pop"}`}
+            aria-hidden={hidden}
+          >
+            <span className="mr-4 w-8 shrink-0 select-none text-right text-slate-500">{i + 1}</span>
+            <span className="whitespace-pre">{line || " "}</span>
+          </div>
+        );
+      })}
+    </pre>
+  );
+}
+
+function CodeBlock({ block, path, api }: { block: Extract<Block, { type: "code" }>; path: string; api: RevealApi }) {
+  const all = block.code.split("\n").length;
+  let visible = all;
+  let remaining = 0;
+  if (block.revealLines) {
+    const steps = codeLineSteps(block.code);
+    // Lines are shown up to the first one not yet revealed (blank lines come with the next line).
+    const nextStep = steps.find((line) => !api.isRevealed(`${path}:${line}`));
+    visible = nextStep === undefined ? all : nextStep;
+    remaining = steps.filter((line) => !api.isRevealed(`${path}:${line}`)).length;
+    return (
+      <figure>
+        <CodeLines code={block.code} visible={visible} />
+        <div className="mt-2 flex flex-wrap items-center gap-3 print:hidden">
+          {nextStep !== undefined && (
+            <button type="button" onClick={() => api.toggle(`${path}:${nextStep}`)} className="rounded-lg border border-dashed border-teal-400 px-3 py-1 text-sm font-bold text-teal-700 hover:bg-teal-50">
+              ▶ Next line ({remaining} left)
+            </button>
+          )}
+          {block.caption && <figcaption className="text-sm text-slate-500">{block.caption}</figcaption>}
+        </div>
+      </figure>
+    );
+  }
+  return (
+    <figure>
+      <CodeLines code={block.code} visible={visible} />
+      {block.caption && <figcaption className="mt-2 text-sm text-slate-500">{block.caption}</figcaption>}
+    </figure>
+  );
+}
+
+function TraceTable({ block, path, api }: { block: Extract<Block, { type: "trace" }>; path: string; api: RevealApi }) {
+  const reveal = block.revealRows !== false;
+  const shownRows = block.rows.map((_, r) => !reveal || api.isRevealed(`${path}:${r}`));
+  const lastShown = shownRows.lastIndexOf(true);
+  const lineColumn = /^line/i.test(block.headers[0] ?? "") ? 0 : -1;
+  const currentLine = lineColumn === 0 && lastShown >= 0 ? Number.parseInt(block.rows[lastShown][0], 10) : null;
+  const nextRow = shownRows.indexOf(false);
+  const table = (
+    <div className="overflow-x-auto">
+      <table className="w-full border-collapse text-center font-mono text-[0.9em]">
+        <thead>
+          <tr>
+            {block.headers.map((h, j) => (
+              <th key={j} className="border-2 border-slate-700 bg-slate-800 px-3 py-2 font-sans font-bold text-white">{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {block.rows.map((row, r) => (
+            <tr key={r} className={r === lastShown && reveal ? "bg-amber-50" : "bg-white"}>
+              {row.map((cell, c) => (
+                <td key={c} className="h-10 border-2 border-slate-300 px-3 py-1">
+                  {shownRows[r] ? <span className={reveal ? "lesson-pop inline-block" : ""}>{cell}</span> : ""}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="mt-2 flex flex-wrap items-center gap-3 print:hidden">
+        {reveal && nextRow >= 0 && (
+          <button type="button" onClick={() => api.toggle(`${path}:${nextRow}`)} className="rounded-lg border border-dashed border-teal-400 px-3 py-1 text-sm font-bold text-teal-700 hover:bg-teal-50">
+            👁 Reveal next row ({shownRows.filter((v) => !v).length} left)
+          </button>
+        )}
+        {block.caption && <span className="text-sm text-slate-500">{block.caption}</span>}
+      </div>
+    </div>
+  );
+  if (!block.code) return table;
+  return (
+    <div className="grid items-start gap-5 lg:grid-cols-2">
+      <CodeLines code={block.code} visible={block.code.split("\n").length} highlight={Number.isFinite(currentLine) ? currentLine : null} />
+      {table}
     </div>
   );
 }

@@ -87,6 +87,23 @@ export default function LessonLibraryPage() {
   const [buildMessage, setBuildMessage] = useState("");
 
   // Modals
+  const builderRef = useRef<HTMLDivElement>(null);
+  // From the Action Centre: /teacher/lessons?build=<topic>&qual=GCSE&board=OCR&unit=<unit>
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const wanted = (q.get("build") ?? "").slice(0, 160);
+    if (!wanted) return;
+    setTopic(wanted);
+    const b = q.get("board");
+    const board: Board = b === "AQA" || b === "EDEXCEL" ? b : "OCR";
+    const ql = q.get("qual");
+    const qual: Qual = ql === "A_LEVEL" ? "A_LEVEL" : "GCSE";
+    setAiBoard(board);
+    setAiQual(qual);
+    const u = q.get("unit") ?? "";
+    if (u && (unitsFor(board, qual) as readonly string[]).includes(u)) setAiUnit(u);
+    window.setTimeout(() => builderRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }), 300);
+  }, []);
   const [sharing, setSharing] = useState<LessonSummary | null>(null);
   const [editing, setEditing] = useState<LessonSummary | null>(null);
 
@@ -193,6 +210,7 @@ export default function LessonLibraryPage() {
                 <li key={i} className={`rounded-xl border p-3 text-sm ${job.state === "error" ? "border-red-200 bg-red-50" : job.state === "done" ? "border-emerald-200 bg-emerald-50" : "border-slate-200"}`}>
                   <div className="flex items-center justify-between gap-3">
                     <span className="truncate font-bold">{job.name}</span>
+                    {job.id && <Link href={`/teacher/lessons/${job.id}/edit`} className="shrink-0 font-bold text-slate-600">Edit</Link>}
                     {job.id && <Link href={`/teacher/lessons/${job.id}`} className="shrink-0 font-black text-indigo-700">Present →</Link>}
                   </div>
                   <p className="text-slate-600">{job.status}</p>
@@ -203,6 +221,7 @@ export default function LessonLibraryPage() {
           )}
         </Card>
 
+        <div ref={builderRef}>
         <Card className="rounded-3xl">
           <h2 className="text-xl font-black">Create a lesson with AI</h2>
           <p className="mt-1 text-sm text-slate-600">Do Now, today&apos;s learning, teaching slides with answers to reveal, hinge questions, key term match, a tiered task, a wheel and an exit ticket.</p>
@@ -235,6 +254,7 @@ export default function LessonLibraryPage() {
             <p className="text-xs text-slate-500">Check AI-made lessons before teaching them.</p>
           </div>
         </Card>
+        </div>
       </div>
 
       <Card className="rounded-3xl">
@@ -267,6 +287,7 @@ export default function LessonLibraryPage() {
                 </p>
                 <div className="mt-4 flex flex-wrap gap-2 pt-1">
                   <Link href={`/teacher/lessons/${l.id}`} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-black text-white hover:bg-indigo-700">▶ Present</Link>
+                  <Link href={`/teacher/lessons/${l.id}/edit`} className="rounded-xl border px-3 py-2 text-sm font-bold hover:bg-slate-50">✏️ Edit slides</Link>
                   <button type="button" onClick={() => setSharing(l)} className="rounded-xl border px-3 py-2 text-sm font-bold hover:bg-slate-50">Share</button>
                   <button type="button" onClick={() => setEditing(l)} className="rounded-xl border px-3 py-2 text-sm font-bold hover:bg-slate-50">Details</button>
                   <button

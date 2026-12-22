@@ -74,8 +74,7 @@ export async function canOpen(actor: AuthenticatedActor, data: DocumentData): Pr
   return shared.some((id) => mine.has(id)) ? "student" : null;
 }
 
-/** Replace storage:<path> image sources with short-lived signed URLs. */
-export async function withSignedImages(lesson: LessonContent, ownerFolder: string): Promise<LessonContent> {
+function imagePaths(lesson: LessonContent): Set<string> {
   const paths = new Set<string>();
   const collect = (blocks: Block[]) =>
     blocks.forEach((b) => {
@@ -83,18 +82,30 @@ export async function withSignedImages(lesson: LessonContent, ownerFolder: strin
       if (b.type === "columns") b.columns.forEach((c) => collect(c.blocks));
     });
   lesson.slides.forEach((s) => collect(s.blocks));
-  if (!paths.size) return lesson;
+  return paths;
+}
+
+/** storage path -> 12-hour signed URL, for this lesson's own pictures only. */
+export async function signedImageMap(lesson: LessonContent, ownerFolder: string): Promise<Map<string, string>> {
+  const paths = imagePaths(lesson);
+  const signed = new Map<string, string>();
+  if (!paths.size) return signed;
   const bucket = lessonBucket();
   const expires = Date.now() + 12 * 60 * 60 * 1000;
-  const signed = new Map<string, string>();
   await Promise.all(
     [...paths].map(async (path) => {
-      // Only images inside this lesson's own folder are ever signed.
       if (!path.startsWith(`${ownerFolder}/`) || path.includes("..")) return;
       const [url] = await bucket.file(path).getSignedUrl({ version: "v4", action: "read", expires });
       signed.set(path, url);
     }),
   );
+  return signed;
+}
+
+/** Replace storage:<path> image sources with short-lived signed URLs. */
+export async function withSignedImages(lesson: LessonContent, ownerFolder: string): Promise<LessonContent> {
+  const signed = await signedImageMap(lesson, ownerFolder);
+  if (!signed.size && !imagePaths(lesson).size) return lesson;
   const swap = (blocks: Block[]): Block[] =>
     blocks
       .map((b) => {

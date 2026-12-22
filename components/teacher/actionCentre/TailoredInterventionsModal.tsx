@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import type { ActionStudent } from "@/lib/analytics/actionCentre";
 import { planForStudents, type StudentPlan } from "@/lib/analytics/interventionPlanner";
+import type { MatchableLesson } from "@/lib/lessons/match";
 import type { ReleasedMock } from "@/lib/analytics/mockEvidence";
 import { fetchTeacherReleasedMocks } from "@/services/analytics/mockResultsClient";
 import { createTailoredIntervention, getTeacherInterventionKeys } from "@/services/interventionService";
@@ -27,12 +28,14 @@ export default function TailoredInterventionsModal({
   teacherName,
   onClose,
   onDone,
+  library = [],
 }: {
   students: ActionStudent[];
   teacherId: string;
   teacherName: string;
   onClose: () => void;
   onDone: () => void;
+  library?: MatchableLesson[];
 }) {
   const [mocks, setMocks] = useState<Map<string, ReleasedMock[]> | null>(null);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
@@ -50,7 +53,7 @@ export default function TailoredInterventionsModal({
     return () => { cancelled = true; };
   }, []);
 
-  const plans: StudentPlan[] = useMemo(() => (mocks ? planForStudents(students, mocks) : []), [students, mocks]);
+  const plans: StudentPlan[] = useMemo(() => (mocks ? planForStudents(students, mocks, library) : []), [students, mocks, library]);
   const chosenItems = plans.flatMap((p) => p.items.filter((i) => !excluded.has(i.key)).map((item) => ({ plan: p, item })));
   const planned = plans.filter((p) => p.items.length);
   const skipped = plans.filter((p) => !p.items.length);

@@ -19,7 +19,8 @@ Block types (use only these):
 - {"type":"bullets","items":["..."],"reveal":true|false} (reveal=true shows one item per click)
 - {"type":"qa","q":"question","a":"model answer"} (answer hidden until the teacher reveals it)
 - {"type":"callout","kind":"instruction"|"turnTalk"|"stretch"|"keyPoint","text":"...","starter":"sentence starter (turnTalk only)"}
-- {"type":"code","code":"pseudocode or Python","language":"pseudocode"|"python","caption":"..."}
+- {"type":"code","code":"pseudocode or Python","language":"pseudocode"|"python","caption":"...","revealLines":true|false} (revealLines=true shows one line per click, for building up an algorithm)
+- {"type":"trace","code":"numbered-friendly program (optional)","headers":["Line","i","total","Output"],"rows":[["1","0","0",""],...],"revealRows":true,"caption":"Trace the algorithm"} (trace table; if the first header is "Line", values are program line numbers so the current line is highlighted; one row per step; leave unchanged cells blank)
 - {"type":"objectives","items":["describe ...","explain ..."]} (written to follow "I can...")
 - {"type":"hinge","question":"...","options":["A","B","C","D"],"correct":<index>,"explanation":"why"}
 - {"type":"match","pairs":[{"term":"...","definition":"..."}]} (4-7 pairs)
@@ -44,7 +45,7 @@ export async function generateLesson(input: {
 Write a ${input.minutes}-minute ${input.examBoard} ${level} Computer Science lesson. Structure (in this order):
 1. Do Now (activity do-now, 5 min): 2-4 recap qa blocks on prior knowledge, plus a stretch callout.
 2. Today's learning: one objectives block (3-4 items, measurable).
-3. 3-5 teaching slides: explanation with qa checks for understanding, a worked example (code block when relevant), turnTalk callouts, columns where comparing.
+3. 3-5 teaching slides: explanation with qa checks for understanding, a worked example (code block with revealLines when building up an algorithm), turnTalk callouts, columns where comparing. When the topic involves algorithms or programming, include a trace table slide (trace block with the code) so students predict each row.
 4. One hinge question slide after the first main idea, and another later.
 5. Key term match slide (match block of the lesson's key words).
 6. A practice task slide with a tiers block (bronze/silver/gold) and an instruction callout.

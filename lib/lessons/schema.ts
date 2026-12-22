@@ -21,7 +21,18 @@ export type Block =
   | { type: "qa"; q: string; a: string }
   | { type: "image"; src: string; alt?: string; caption?: string }
   | { type: "callout"; kind: CalloutKind; text: string; starter?: string }
-  | { type: "code"; code: string; language?: string; caption?: string }
+  | { type: "code"; code: string; language?: string; caption?: string; revealLines?: boolean }
+  | {
+      type: "trace";
+      /** e.g. ["Line", "i", "total", "Output"] */
+      headers: string[];
+      rows: string[][];
+      /** Optional program shown beside the table; the current row's line is highlighted. */
+      code?: string;
+      /** Rows appear one per click so students predict each step first. */
+      revealRows?: boolean;
+      caption?: string;
+    }
   | { type: "objectives"; items: string[] }
   | { type: "hinge"; question: string; options: string[]; correct: number; explanation?: string }
   | { type: "match"; pairs: { term: string; definition: string }[] }
@@ -85,6 +96,12 @@ export function slideSteps(slide: Slide): StepRef[] {
         case "hinge":
           steps.push(`${path}:0`);
           break;
+        case "code":
+          if (block.revealLines) codeLineSteps(block.code).forEach((line) => steps.push(`${path}:${line}`));
+          break;
+        case "trace":
+          if (block.revealRows !== false) block.rows.forEach((_, r) => steps.push(`${path}:${r}`));
+          break;
         case "columns":
           block.columns.forEach((column, c) => walk(column.blocks, `${path}.c${c}`));
           break;
@@ -97,6 +114,11 @@ export function slideSteps(slide: Slide): StepRef[] {
   // Columns read across: reveal row by row (q1 left, q1 right, q2 left…)
   // would surprise teachers, so column order (all of left, then right) is kept.
   return steps;
+}
+
+/** Line indexes that are revealed one at a time (blank lines come with the next line). */
+export function codeLineSteps(code: string): number[] {
+  return code.split("\n").map((line, i) => (line.trim() ? i : -1)).filter((i) => i >= 0);
 }
 
 /* ------------------------------------------------------------------ */
@@ -147,7 +169,18 @@ export function sanitiseBlock(raw: unknown, depth = 0): Block | null {
     }
     case "code": {
       const code = typeof b.code === "string" ? b.code.slice(0, 4000) : "";
-      return code.trim() ? { type: "code", code, language: str(b.language, 30) || undefined, caption: str(b.caption, 200) || undefined } : null;
+      return code.trim()
+        ? { type: "code", code, language: str(b.language, 30) || undefined, caption: str(b.caption, 200) || undefined, revealLines: Boolean(b.revealLines) || undefined }
+        : null;
+    }
+    case "trace": {
+      const headers = strList(b.headers, 8, 60);
+      const rows = Array.isArray(b.rows)
+        ? b.rows.map((row) => (Array.isArray(row) ? row.slice(0, 8).map((c) => str(c, 120)) : [])).filter((r) => r.length).slice(0, 30)
+        : [];
+      if (!headers.length || !rows.length) return null;
+      const code = typeof b.code === "string" && b.code.trim() ? b.code.slice(0, 3000) : undefined;
+      return { type: "trace", headers, rows: rows.map((r) => headers.map((_, i) => r[i] ?? "")), code, revealRows: b.revealRows === false ? false : true, caption: str(b.caption, 200) || undefined };
     }
     case "objectives": {
       const items = strList(b.items, 6, 300);
@@ -269,6 +302,7 @@ export function slidePlainText(slide: Slide): string {
         case "tiers": parts.push(b.bronze, b.silver, b.gold); break;
         case "exit": parts.push(b.question); break;
         case "code": parts.push(b.caption ?? ""); break;
+        case "trace": parts.push(b.caption ?? "Trace table", b.headers.join(", ")); break;
         case "columns": b.columns.forEach((c) => { if (c.heading) parts.push(c.heading); walk(c.blocks); }); break;
         default: break;
       }

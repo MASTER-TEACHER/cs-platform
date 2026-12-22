@@ -502,6 +502,8 @@ function Worksheet({ lesson }: { lesson: LessonContent }) {
       else if (b.type === "exit") out.push(`Exit ticket: ${b.question}`);
       else if (b.type === "callout" && (b.kind === "turnTalk" || b.kind === "stretch")) out.push(`${b.kind === "stretch" ? "Stretch" : "Discuss"}: ${b.text}`);
       else if (b.type === "table" && b.revealCells) out.push(`Complete the table: ${b.headers.join(" | ")}\n${b.rows.map((r) => `${r[0]} | ${r.slice(1).map(() => "__________").join(" | ")}`).join("\n")}`);
+      else if (b.type === "trace") out.push(`${b.caption || "Complete the trace table."}${b.code ? `\n${b.code}` : ""}\n${b.headers.join(" | ")}\n${b.rows.map(() => b.headers.map(() => "______").join(" | ")).join("\n")}`);
+      else if (b.type === "code" && b.revealLines) out.push(`${b.caption || "Read the code. What does it do?"}\n${b.code}`);
       else if (b.type === "columns") b.columns.forEach((c) => walk(c.blocks, out));
     }
   };
@@ -519,7 +521,7 @@ function Worksheet({ lesson }: { lesson: LessonContent }) {
           <h2 className="mb-2 text-lg font-bold">{item.slide}</h2>
           {item.lines.map((line, j) => (
             <div key={j} className="mb-4">
-              <p className="whitespace-pre-line">{j + 1}. {line.replace(/\*\*/g, "")}</p>
+              <p className="whitespace-pre-wrap font-[inherit]">{j + 1}. {line.replace(/\*\*/g, "")}</p>
               <div className="mt-2 h-14 border-b border-dotted border-black" />
             </div>
           ))}

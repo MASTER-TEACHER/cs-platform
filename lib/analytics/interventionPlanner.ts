@@ -17,6 +17,7 @@
 import { unitForTopic, type ActionStudent, type ActionTopic } from "@/lib/analytics/actionCentre";
 import type { ReleasedMock } from "@/lib/analytics/mockEvidence";
 import { lessonTopicId } from "@/lib/curriculum/lessonLink";
+import { matchLessons, type MatchableLesson } from "@/lib/lessons/match";
 import { specReference, unitCodeOf } from "@/lib/question-bank/specReferences";
 
 export type PlanStep = {
@@ -83,7 +84,12 @@ function unitFor(topic: ActionTopic, student: ActionStudent): string | null {
 
 const quote = (text: string, max = 200) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-export function planForStudent(student: ActionStudent, mocks: ReleasedMock[] = []): StudentPlan {
+/**
+ * library: the teacher's Lesson Library. A matching lesson that is already
+ * shared with the student's class replaces the generic lesson link, so the
+ * student re-learns from the slides they were taught with.
+ */
+export function planForStudent(student: ActionStudent, mocks: ReleasedMock[] = [], library: MatchableLesson[] = []): StudentPlan {
   const base = { studentId: student.studentId, name: student.name, classId: student.classId, className: student.className };
 
   if (student.priority === "evidence" && !student.weakTopics.length) {
@@ -114,7 +120,12 @@ export function planForStudent(student: ActionStudent, mocks: ReleasedMock[] = [
     const tips = [...new Set(dropped.map((d) => d.guidance).filter(Boolean))].slice(0, 2).map((t) => quote(t));
     const severity = stretch ? "stretch" : topic.pct < 40 ? "reteach" : topic.pct < 60 ? "practise" : "secure";
 
-    const lessonHref = topicId ? `/learn/${encodeURIComponent(topicId)}` : "";
+    const [ownLesson] = matchLessons(
+      library.filter((l) => (l.sharedClassIds ?? []).includes(student.classId)),
+      { topic: topic.topic, unit: topic.unit, qualification: student.qualification, board: student.board },
+      1,
+    );
+    const lessonHref = ownLesson ? `/lessons/${encodeURIComponent(ownLesson.id)}` : topicId ? `/learn/${encodeURIComponent(topicId)}` : "";
     const quizHref = topicId ? `/quiz?topic=${encodeURIComponent(topicId)}` : "";
     const examHref = code ? `/student-question-bank?spec=${encodeURIComponent(code)}` : "/student-question-bank";
 
@@ -124,8 +135,8 @@ export function planForStudent(student: ActionStudent, mocks: ReleasedMock[] = [
     if ((severity === "reteach" || (severity === "practise" && topic.fromMock && topic.evidenceCount <= 1)) && lessonHref) {
       steps.push({
         type: "lesson",
-        title: `Re-learn: ${topic.topic}`,
-        description: `${evidence} Work through the lesson and examples before practising.${tips[0] ? ` Focus on: ${tips[0]}` : ""}`,
+        title: ownLesson ? `Re-learn: ${ownLesson.title}` : `Re-learn: ${topic.topic}`,
+        description: `${evidence} ${ownLesson ? "Go back through your class lesson slides and answer each question before revealing it" : "Work through the lesson and examples before practising"}.${tips[0] ? ` Focus on: ${tips[0]}` : ""}`,
         href: lessonHref,
       });
     }
@@ -178,6 +189,6 @@ export function planForStudent(student: ActionStudent, mocks: ReleasedMock[] = [
   return { ...base, summary, items };
 }
 
-export function planForStudents(students: ActionStudent[], mocksByStudent: Map<string, ReleasedMock[]>): StudentPlan[] {
-  return students.map((s) => planForStudent(s, mocksByStudent.get(s.studentId) ?? []));
+export function planForStudents(students: ActionStudent[], mocksByStudent: Map<string, ReleasedMock[]>, library: MatchableLesson[] = []): StudentPlan[] {
+  return students.map((s) => planForStudent(s, mocksByStudent.get(s.studentId) ?? [], library));
 }

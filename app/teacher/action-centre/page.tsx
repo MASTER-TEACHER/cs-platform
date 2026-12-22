@@ -5,7 +5,7 @@
 // lessons, quizzes and topic/unit practice to exactly those students.
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 
 import Card from "@/components/ui/Card";
 import Skeleton from "@/components/ui/Skeleton";
@@ -25,6 +25,11 @@ import { getTeacherAnalyticsPortfolio } from "@/services/analytics/teacherAnalyt
 import TailoredInterventionsModal from "@/components/teacher/actionCentre/TailoredInterventionsModal";
 import { lessonHrefForTopic } from "@/lib/curriculum/lessonLink";
 import { unitTitleOf } from "@/lib/question-bank/specReferences";
+import { listLessons, type LessonSummary } from "@/lib/lessons/client";
+import { matchLessons } from "@/lib/lessons/match";
+
+/** The teacher's Lesson Library, for "▶ Present lesson" links. */
+const LibraryContext = createContext<LessonSummary[]>([]);
 
 type View = "students" | "topics" | "units";
 
@@ -50,8 +55,21 @@ const primaryLinkClass =
 function QuickLinks({ ids, topic, qualification, board = "OCR", student }: { ids: string[]; topic: string; qualification: "GCSE" | "A_LEVEL"; board?: "OCR" | "AQA" | "EDEXCEL"; student?: ActionStudent }) {
   const lesson = lessonHref(topic);
   const code = unitCode(topic);
+  const library = useContext(LibraryContext);
+  const unit = student?.weakTopics.find((t) => t.topic === topic)?.unit ?? student?.strongTopics.find((t) => t.topic === topic)?.unit;
+  const [libraryLesson] = matchLessons(library, { topic, unit, qualification, board });
+  const buildHref = `/teacher/lessons?${new URLSearchParams({ build: code ? unitTitleOf(topic) : topic, qual: qualification, board, ...(unit || code ? { unit: unit ?? topic } : {}) }).toString()}`;
   return (
     <div className="flex flex-wrap gap-2">
+      {libraryLesson ? (
+        <Link href={`/teacher/lessons/${libraryLesson.id}?back=/teacher/action-centre`} className="rounded-xl bg-indigo-600 px-3 py-1.5 text-sm font-black text-white hover:bg-indigo-700" title={`Present “${libraryLesson.title}” from your Lesson Library`}>
+          ▶ Present lesson
+        </Link>
+      ) : (
+        <Link href={buildHref} className={linkClass} title="No lesson in your library matches yet">
+          ✨ Build a lesson
+        </Link>
+      )}
       <Link href={assignHref(ids, topic)} className={primaryLinkClass}>
         Assign lesson / quiz{ids.length > 1 ? ` (${ids.length})` : ""}
       </Link>
@@ -83,6 +101,13 @@ export default function ActionCentrePage() {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [planning, setPlanning] = useState(false);
+
+  const [library, setLibrary] = useState<LessonSummary[]>([]);
+  useEffect(() => {
+    if (authLoading || !user?.uid) return;
+    // The library is optional here: if it fails, links simply offer "Build a lesson".
+    listLessons().then((r) => setLibrary(r.lessons)).catch(() => setLibrary([]));
+  }, [authLoading, user?.uid]);
 
   useEffect(() => {
     if (authLoading || !user?.uid) return;
@@ -176,6 +201,7 @@ export default function ActionCentrePage() {
     .filter((g) => g.students.length && (!terms.length || terms.every((t) => `${g.unit} ${g.topics.join(" ")}`.toLowerCase().includes(t))));
 
   return (
+    <LibraryContext.Provider value={library}>
     <div className="space-y-6">
       <section className="rounded-3xl bg-gradient-to-r from-slate-950 via-teal-950 to-teal-800 p-7 text-white">
         <p className="text-xs font-black uppercase tracking-[0.16em] text-teal-200">Action Centre</p>
@@ -450,8 +476,10 @@ export default function ActionCentrePage() {
           teacherName={profile?.name || user.displayName || "Teacher"}
           onClose={() => setPlanning(false)}
           onDone={() => setSelected(new Set())}
+          library={library}
         />
       )}
     </div>
+    </LibraryContext.Provider>
   );
 }

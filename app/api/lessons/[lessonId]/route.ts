@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { randomBytes } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireAuthenticatedUser } from "@/lib/auth/requireUser";
 import { sanitiseLesson } from "@/lib/lessons/schema";
@@ -10,6 +11,7 @@ import {
   lessonError,
   lessonFolder,
   lessonsCollection,
+  signedImageMap,
   teacherClasses,
   withSignedImages,
 } from "@/lib/lessons/store";
@@ -42,7 +44,16 @@ export async function GET(request: Request, context: Context) {
     const role = await canOpen(actor, data);
     if (!role) throw new Error("LESSON_NOT_FOUND");
     const lesson = sanitiseLesson(data.content, String(data.title ?? "Lesson"));
-    const signed = await withSignedImages(forViewer(lesson, role), lessonFolder(String(data.teacherId), lessonId));
+    const folder = lessonFolder(String(data.teacherId), lessonId);
+
+    // Editor: the stored lesson (picture paths that never expire) plus preview URLs.
+    if (new URL(request.url).searchParams.get("edit") === "1") {
+      if (data.teacherId !== actor.uid) throw new Error("LESSON_NOT_FOUND");
+      const images = Object.fromEntries(await signedImageMap(lesson, folder));
+      return NextResponse.json({ id: lessonId, lesson, images }, { headers });
+    }
+
+    const signed = await withSignedImages(forViewer(lesson, role), folder);
     return NextResponse.json(
       {
         id: lessonId,
@@ -105,6 +116,33 @@ export async function PATCH(request: Request, context: Context) {
     }
     await ref.update(update);
     return NextResponse.json({ ok: true, sharedClassIds: update.sharedClassIds ?? data.sharedClassIds ?? [] }, { headers });
+  } catch (error) {
+    const r = lessonError(error);
+    return NextResponse.json({ error: r.error }, { status: r.status, headers });
+  }
+}
+
+const IMAGE_TYPES: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };
+
+/** POST {action:"sign-image", contentType, size}: upload a picture for the editor. */
+export async function POST(request: Request, context: Context) {
+  try {
+    const actor = await requireAuthenticatedUser(request);
+    if (!isTeacher(actor)) throw new Error("LESSON_FORBIDDEN");
+    const { lessonId } = await context.params;
+    const { data } = await load(lessonId);
+    if (data.teacherId !== actor.uid) throw new Error("LESSON_NOT_FOUND");
+    const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+    if (body.action !== "sign-image") throw new Error("LESSON_INVALID");
+    const contentType = String(body.contentType ?? "");
+    const ext = IMAGE_TYPES[contentType];
+    const size = Number(body.size);
+    if (!ext || !Number.isFinite(size) || size <= 0 || size > 8 * 1024 * 1024) throw new Error("LESSON_INVALID");
+    const path = `${lessonFolder(actor.uid, lessonId)}/edit-${randomBytes(8).toString("hex")}.${ext}`;
+    const file = lessonBucket().file(path);
+    const [uploadUrl] = await file.getSignedUrl({ version: "v4", action: "write", expires: Date.now() + 15 * 60 * 1000, contentType });
+    const [previewUrl] = await file.getSignedUrl({ version: "v4", action: "read", expires: Date.now() + 12 * 60 * 60 * 1000 });
+    return NextResponse.json({ path, uploadUrl, previewUrl }, { headers });
   } catch (error) {
     const r = lessonError(error);
     return NextResponse.json({ error: r.error }, { status: r.status, headers });
