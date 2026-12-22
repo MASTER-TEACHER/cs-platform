@@ -5,6 +5,7 @@ import "server-only";
 // sanitiseLesson/sanitiseSlide, so nothing unexpected reaches the presenter.
 
 import { requestJson } from "@/lib/marking/autoStructure";
+import { fitTimersToLength, lessonPlan, planForPrompt } from "@/lib/lessons/timing";
 import {
   sanitiseLesson,
   sanitiseSlide,
@@ -41,16 +42,19 @@ export async function generateLesson(input: {
   notes?: string;
 }): Promise<LessonContent> {
   const level = input.qualification === "A_LEVEL" ? "A Level" : "GCSE";
+  const plan = lessonPlan(input.minutes);
   const system = `You are an expert UK Computer Science teacher writing an interactive lesson to be taught from a classroom board with a clicker. ${SAFETY}
-Write a ${input.minutes}-minute ${input.examBoard} ${level} Computer Science lesson. Structure (in this order):
-1. Do Now (activity do-now, 5 min): 2-4 recap qa blocks on prior knowledge, plus a stretch callout.
+Write a ${plan.minutes}-minute ${input.examBoard} ${level} Computer Science lesson. Structure (in this order):
+1. Do Now (activity do-now): recap qa blocks on prior knowledge, plus a stretch callout.
 2. Today's learning: one objectives block (3-4 items, measurable).
-3. 3-5 teaching slides: explanation with qa checks for understanding, a worked example (code block with revealLines when building up an algorithm), turnTalk callouts, columns where comparing. When the topic involves algorithms or programming, include a trace table slide (trace block with the code) so students predict each row.
-4. One hinge question slide after the first main idea, and another later.
-5. Key term match slide (match block of the lesson's key words).
-6. A practice task slide with a tiers block (bronze/silver/gold) and an instruction callout.
-7. Spin the wheel slide (wheel block of retrieval questions).
+3. Teaching slides: explanation with qa checks for understanding, a worked example (code block with revealLines when building up an algorithm), turnTalk callouts, columns where comparing. When the topic involves algorithms or programming, include a trace table slide (trace block with the code) so students predict each row.
+4. Hinge question slide(s): the first after the first main idea, any second one later.
+5. Key term match slide (match block of the lesson's key words), if in the plan.
+6. Practice task slide(s) with a tiers block (bronze/silver/gold) and an instruction callout.
+7. Spin the wheel slide (wheel block of retrieval questions), if in the plan.
 8. Exit ticket slide (exit block).
+${planForPrompt(plan)}
+Leave out any section the plan does not list. Put the slide's minutes in its "activity" so the presenter timer matches the plan.
 Give every activity slide a realistic number of minutes. Answers must be exam-board accurate and mark-scheme style.
 ${BLOCK_GUIDE}
 Return JSON {"title": string, "keywords": [{"term","definition"}] (5-8), "slides": [Slide...]}.`;
@@ -67,7 +71,7 @@ Return JSON {"title": string, "keywords": [{"term","definition"}] (5-8), "slides
     input.topic,
   );
   if (lesson.slides.length < 3) throw new Error("AUTO_INVALID");
-  return lesson;
+  return { ...lesson, slides: fitTimersToLength(lesson.slides, plan.minutes) };
 }
 
 /**

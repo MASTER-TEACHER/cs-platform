@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireAuthenticatedUser } from "@/lib/auth/requireUser";
 import { beginUsage } from "@/lib/marking/usage";
+import { clampMinutes } from "@/lib/lessons/timing";
 import { addInteractiveExtras, generateLesson } from "@/lib/lessons/ai";
 import { bindImagePaths, convertPptx } from "@/lib/lessons/pptx";
 import {
@@ -190,7 +191,7 @@ export async function POST(request: Request) {
       if (topic.length < 3) throw new Error("LESSON_INVALID");
       await underLimit(actor.uid);
       const meta = readMeta(body);
-      const minutes = Math.min(120, Math.max(30, Number(body.minutes) || 60));
+      const minutes = clampMinutes(body.minutes);
       await beginUsage(actor.uid);
       const lesson = await generateLesson({ ...meta, topic, minutes, notes: String(body.notes ?? "") });
       const id = lessonsCollection.doc().id;

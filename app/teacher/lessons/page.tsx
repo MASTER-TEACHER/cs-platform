@@ -15,6 +15,7 @@ import {
   type LessonSummary,
 } from "@/lib/lessons/client";
 import { topicsFor } from "@/lib/marking/studentResults";
+import { DEFAULT_LESSON_MINUTES, LESSON_LENGTHS, lessonPlan } from "@/lib/lessons/timing";
 
 type Board = "OCR" | "AQA" | "EDEXCEL";
 type Qual = "GCSE" | "A_LEVEL";
@@ -81,7 +82,19 @@ export default function LessonLibraryPage() {
   const [aiBoard, setAiBoard] = useState<Board>("OCR");
   const [aiQual, setAiQual] = useState<Qual>("GCSE");
   const [aiUnit, setAiUnit] = useState("");
-  const [minutes, setMinutes] = useState(60);
+  const [minutes, setMinutesState] = useState<number>(DEFAULT_LESSON_MINUTES);
+  // Remember the teacher's usual lesson length.
+  useEffect(() => {
+    try {
+      const saved = Number(window.localStorage.getItem("csm.lessonMinutes"));
+      if ((LESSON_LENGTHS as readonly number[]).includes(saved)) setMinutesState(saved);
+    } catch { /* storage unavailable */ }
+  }, []);
+  const setMinutes = (m: number) => {
+    setMinutesState(m);
+    try { window.localStorage.setItem("csm.lessonMinutes", String(m)); } catch { /* ignore */ }
+  };
+  const plan = useMemo(() => lessonPlan(minutes), [minutes]);
   const [notes, setNotes] = useState("");
   const [building, setBuilding] = useState(false);
   const [buildMessage, setBuildMessage] = useState("");
@@ -237,11 +250,15 @@ export default function LessonLibraryPage() {
                 <UnitSelect board={aiBoard} qual={aiQual} value={aiUnit} onChange={setAiUnit} />
               </label>
               <label className="text-xs font-bold text-slate-600">
-                Length
+                Lesson length
                 <select value={minutes} onChange={(e) => setMinutes(Number(e.target.value))} className="mt-1 w-full rounded-xl border px-3 py-2 text-sm">
-                  {[45, 50, 60, 75, 90, 100].map((m) => <option key={m} value={m}>{m} min</option>)}
+                  {LESSON_LENGTHS.map((m) => <option key={m} value={m}>{m} minutes</option>)}
                 </select>
               </label>
+            </div>
+            <div className="rounded-xl bg-teal-50 px-3 py-2 text-xs text-teal-900">
+              <p className="font-black">≈ {plan.slides} slides for {plan.minutes} minutes</p>
+              <p className="mt-1 leading-5">{plan.sections.map((sec) => `${sec.label} ${sec.minutes} min`).join(" · ")}</p>
             </div>
             <label className="block text-xs font-bold text-slate-600">
               Notes for the AI (optional)
@@ -274,8 +291,20 @@ export default function LessonLibraryPage() {
         ) : !filtered.length ? (
           <p className="mt-6 text-sm text-slate-500">{lessons.length ? "No lessons match this search." : "No lessons yet. Upload a PowerPoint or build one with AI."}</p>
         ) : (
-          <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {filtered.map((l) => (
+          <div className="mt-5 space-y-8">
+            {(["GCSE", "A_LEVEL"] as const).map((q) => {
+              const group = filtered.filter((l) => l.qualification === q);
+              if (!group.length) return null;
+              return (
+                <section key={q} aria-labelledby={`lessons-${q}`}>
+                  <div className="mb-4 flex items-center gap-3">
+                    <h3 id={`lessons-${q}`} className={`rounded-full px-4 py-1 text-sm font-black ${q === "GCSE" ? "bg-indigo-100 text-indigo-800" : "bg-violet-100 text-violet-800"}`}>
+                      {q === "GCSE" ? "GCSE" : "A Level"} · {group.length} lesson{group.length === 1 ? "" : "s"}
+                    </h3>
+                    <div className="h-px flex-1 bg-slate-200" />
+                  </div>
+                  <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                    {group.map((l) => (
               <article key={l.id} className="flex flex-col rounded-2xl border border-slate-200 p-5">
                 <p className="text-xs font-bold text-slate-500">
                   {BOARD_LABEL[l.examBoard] ?? l.examBoard} {qualLabel(l.qualification)} · {l.slideCount} slides{l.source.includes("ai") ? " · AI" : ""}
@@ -302,7 +331,11 @@ export default function LessonLibraryPage() {
                   </button>
                 </div>
               </article>
-            ))}
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
           </div>
         )}
       </Card>
