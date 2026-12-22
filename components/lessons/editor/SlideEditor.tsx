@@ -6,7 +6,7 @@
 // come from a separate map so they are never saved back.
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { LessonBlocks, type RevealApi } from "@/components/lessons/LessonBlocks";
 import { getLessonForEdit, updateLesson, uploadLessonImage } from "@/lib/lessons/client";
 import {
@@ -512,7 +512,7 @@ function Grid({ headers, rows, onChange }: { headers: string[]; rows: string[][]
 /* ------------------------------------------------------------------ */
 
 /** Tab inserts four spaces in code boxes instead of leaving the box. */
-function tabKey(e: KeyboardEvent<HTMLTextAreaElement>) {
+function tabKey(e: ReactKeyboardEvent<HTMLTextAreaElement>) {
   if (e.key !== "Tab" || e.shiftKey) return;
   e.preventDefault();
   const el = e.currentTarget;
