@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 
 import { NextResponse } from "next/server";
 
@@ -2630,7 +2630,7 @@ export async function POST(
 
     const apiKey =
 
-      process.env.OPENAI_API_KEY;
+      aiConfigured();
 
 
 
@@ -2664,87 +2664,21 @@ export async function POST(
 
     try {
 
-      const client =
-
-        new OpenAI({
-
-          apiKey,
-
-        });
-
-
-
-      const completion =
-
-        await client.chat.completions.create(
-
+      const completion = await aiGenerate({
+        task: "marking",
+        temperature: 0.1,
+        json: "object",
+        system:
+          "You are a careful UK secondary Computer Science examiner. Apply the supplied command word and mark allocation, credit technically valid equivalent answers, use examiner judgement rather than keyword matching, and return valid JSON only.",
+        messages: [
           {
-
-            model:
-
-              process.env
-
-                .OPENAI_MARKING_MODEL ||
-
-              "gpt-4.1-mini",
-
-
-
-            temperature: 0.1,
-
-
-
-            response_format: {
-
-              type: "json_object",
-
-            },
-
-
-
-            messages: [
-
-              {
-
-                role: "system",
-
-                content:
-
-                  "You are a careful UK secondary Computer Science examiner. Apply the supplied command word and mark allocation, credit technically valid equivalent answers, use examiner judgement rather than keyword matching, and return valid JSON only.",
-
-              },
-
-              {
-
-                role: "user",
-
-                content:
-
-                  buildPrompt(
-
-                    body,
-
-                  ),
-
-              },
-
-            ],
-
+            role: "user",
+            content: buildPrompt(body),
           },
+        ],
+      });
 
-        );
-
-
-
-      const output =
-
-        completion
-
-          .choices[0]
-
-          ?.message
-
-          .content;
+      const output = completion.text;
 
 
 
@@ -2883,3 +2817,6 @@ export async function POST(
   }
 
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;

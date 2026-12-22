@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 import { NextResponse } from "next/server";
 
 const RESOURCE_TYPES = [
@@ -223,23 +223,18 @@ function parseGeneratedResource(
 
 export async function POST(request: Request) {
   try {
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = aiConfigured();
 
     if (!apiKey) {
       return NextResponse.json(
         {
           error:
-            "OPENAI_API_KEY is missing. Add it to .env.local and restart the server.",
+            "No AI key is configured. Add ANTHROPIC_API_KEY or OPENAI_API_KEY.",
         },
         { status: 500 },
       );
     }
 
-    // Create the client only when the route is called.
-    // This avoids requiring the key during Next.js build collection.
-    const openai = new OpenAI({
-      apiKey,
-    });
 
     const body: unknown = await request.json();
 
@@ -267,10 +262,10 @@ export async function POST(request: Request) {
     const resourceLabel = getResourceLabel(resourceType);
     const resourceInstructions = getResourceSpecificInstructions(resourceType);
 
-    const response = await openai.responses.create({
-      model: "gpt-5.6",
+    const response = await aiGenerate({
+      task: "teacherResource",
 
-      instructions: [
+      system: [
         "You are an expert UK secondary Computer Science teacher,",
         "curriculum designer and assessment writer.",
 
@@ -288,7 +283,7 @@ export async function POST(request: Request) {
         "Return only data matching the supplied JSON schema.",
       ].join(" "),
 
-      input: [
+      messages: [{ role: "user", content: [
         `Create a ${resourceLabel} for a UK Computer Science teacher.`,
         "",
         `Resource type: ${resourceType}`,
@@ -309,13 +304,10 @@ export async function POST(request: Request) {
         resourceInstructions,
         "",
         "The resource must be ready for a teacher to review and use.",
-      ].join("\n"),
+      ].join("\n") }],
 
-      text: {
-        format: {
-          type: "json_schema",
-          name: "generated_teaching_resource",
-          strict: true,
+      json: {
+        name: "generated_teaching_resource",
 
           schema: {
             type: "object",
@@ -541,11 +533,10 @@ export async function POST(request: Request) {
               "teacherNotes",
             ],
           },
-        },
       },
     });
 
-    if (!response.output_text) {
+    if (!response.text) {
       return NextResponse.json(
         {
           error: "The AI did not return teaching resource content.",
@@ -554,7 +545,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const resource = parseGeneratedResource(response.output_text, body);
+    const resource = parseGeneratedResource(response.text, body);
 
     return NextResponse.json({ resource });
   } catch (error) {
@@ -581,3 +572,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;

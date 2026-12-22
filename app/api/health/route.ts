@@ -26,7 +26,8 @@ export async function GET() {
     app: true,
     firebaseClient,
     firebaseAdmin,
-    openAI: present("OPENAI_API_KEY"),
+    // At least one AI provider; the platform falls back between them.
+    ai: present("ANTHROPIC_API_KEY") || present("OPENAI_API_KEY"),
     stripeBilling:
       present("STRIPE_SECRET_KEY") &&
       present("STRIPE_WEBHOOK_SECRET") &&
@@ -44,6 +45,7 @@ export async function GET() {
       service: "cs-master",
       status: ready ? "ready" : "degraded",
       checks,
+      aiProviders: { anthropic: present("ANTHROPIC_API_KEY"), openAI: present("OPENAI_API_KEY") },
       timestamp: new Date().toISOString(),
     },
     {

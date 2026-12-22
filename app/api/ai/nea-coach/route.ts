@@ -1,6 +1,6 @@
 import "server-only";
 
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 import { NextResponse } from "next/server";
 
 import {
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
     }
 
     const project = projectSnapshot.data() || {};
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = aiConfigured();
 
     if (
       !apiKey ||
@@ -118,13 +118,9 @@ export async function POST(request: Request) {
     }
 
     const guide = NEA_STAGE_GUIDANCE[stage];
-    const openai = new OpenAI({ apiKey });
-
-    const response = await openai.responses.create({
-      model:
-        process.env.OPENAI_NEA_COACH_MODEL ||
-        "gpt-5.6",
-      instructions: [
+    const response = await aiGenerate({
+      task: "neaCoach",
+      system: [
         "You are the CS Master Socratic NEA Coach for UK A-level Computer Science.",
         "The student's NEA is assessed work. Protect academic integrity.",
         "You may explain general Computer Science concepts, ask Socratic questions, identify missing evidence, challenge reasoning, suggest planning steps and help the student review work they have already created.",
@@ -137,7 +133,7 @@ export async function POST(request: Request) {
         `Stage purpose: ${guide.purpose}`,
         `Integrity boundary: ${guide.integrityBoundary}`,
       ].join("\n"),
-      input: [
+      messages: [
         {
           role: "user",
           content: [
@@ -151,7 +147,7 @@ export async function POST(request: Request) {
       ],
     });
 
-    const reply = response.output_text.trim();
+    const reply = response.text.trim();
 
     if (!reply) {
       throw new Error(
@@ -173,3 +169,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;

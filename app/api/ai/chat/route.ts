@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 import { NextResponse } from "next/server";
 
 import type {
@@ -428,7 +428,7 @@ export async function POST(request: Request) {
     const { message, mode, conversation, useDemo } = body;
     const parsed = parseTeachingRequest(message, mode);
     const action = createAction(parsed);
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = aiConfigured();
 
     if (useDemo || !apiKey) {
       return successfulResponse({
@@ -442,12 +442,9 @@ export async function POST(request: Request) {
     }
 
     try {
-      const openai = new OpenAI({ apiKey });
-      const model = process.env.OPENAI_ASSISTANT_MODEL || "gpt-5.6";
-
-      const response = await openai.responses.create({
-        model,
-        instructions: [
+      const response = await aiGenerate({
+        task: "assistant",
+        system: [
           "You are CS Master Copilot, an expert UK secondary Computer Science teaching assistant.",
           "Use British English.",
           "Give accurate, practical and classroom-ready support.",
@@ -460,7 +457,7 @@ export async function POST(request: Request) {
           `The interpreted difficulty is: ${parsed.difficulty}.`,
           getModeInstructions(mode),
         ].join(" "),
-        input: [
+        messages: [
           ...conversation.map((item) => ({
             role: item.role,
             content: item.content,
@@ -471,8 +468,9 @@ export async function POST(request: Request) {
           },
         ],
       });
+      const outputText = response.text;
 
-      if (!response.output_text) {
+      if (!outputText) {
         return successfulResponse({
           message: createDemoResponse(parsed),
           source: "demo",
@@ -483,7 +481,7 @@ export async function POST(request: Request) {
       }
 
       return successfulResponse({
-        message: response.output_text,
+        message: outputText,
         source: "ai",
         action,
       });
@@ -496,7 +494,7 @@ export async function POST(request: Request) {
 
       if (isQuotaError(aiError)) {
         warning =
-          "The OpenAI account currently has no available quota. A demo response was generated instead.";
+          "The AI account has run out of credit. A demo response was generated instead.";
       } else if (details.status === 401) {
         warning =
           "The configured API key was rejected. A demo response was generated instead.";
@@ -521,3 +519,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;

@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 import { NextResponse } from "next/server";
 
 import type {
@@ -4059,7 +4059,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = aiConfigured();
 
     if (body.useDemo || !apiKey) {
       return NextResponse.json({
@@ -4071,14 +4071,11 @@ export async function POST(request: Request) {
       });
     }
 
-    const openai = new OpenAI({
-      apiKey,
-    });
 
-    const response = await openai.responses.create({
-      model: process.env.OPENAI_EXAM_QUESTION_MODEL || "gpt-5.6",
+    const response = await aiGenerate({
+      task: "examQuestions",
 
-      instructions: [
+      system: [
         "You are an expert UK Computer Science assessment writer.",
         "Create fully original exam-style practice material.",
         "Do not reproduce, closely paraphrase, or transform any identifiable past-paper question, mark scheme or examiner report.",
@@ -4108,7 +4105,7 @@ export async function POST(request: Request) {
         "Return only JSON matching the supplied schema.",
       ].join(" "),
 
-      input: [
+      messages: [{ role: "user", content: [
         `Main topic: ${body.topic}.`,
         `Qualification: ${body.qualification}.`,
         `Exam-board alignment: ${body.examBoard}-style.`,
@@ -4125,13 +4122,10 @@ export async function POST(request: Request) {
         body.blueprint
           .map((item) => createTopicKnowledgePrompt(item.topicFocus))
           .join("\n\n"),
-      ].join("\n"),
+      ].join("\n") }],
 
-      text: {
-        format: {
-          type: "json_schema",
-          name: "blueprinted_exam_question_set",
-          strict: true,
+      json: {
+        name: "blueprinted_exam_question_set",
           schema: {
             type: "object",
             additionalProperties: false,
@@ -4231,11 +4225,10 @@ export async function POST(request: Request) {
             },
             required: ["title", "description", "estimatedTime", "questions"],
           },
-        },
       },
     });
 
-    if (!response.output_text) {
+    if (!response.text) {
       return NextResponse.json({
         questionSet: createDemoQuestionSet(body),
         source: "demo",
@@ -4244,7 +4237,7 @@ export async function POST(request: Request) {
       });
     }
 
-    const parsed = JSON.parse(response.output_text) as {
+    const parsed = JSON.parse(response.text) as {
       title: string;
       description: string;
       estimatedTime: string;
@@ -4272,3 +4265,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;

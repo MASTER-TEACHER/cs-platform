@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 import { NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebaseAdmin";
 import { requireAuthenticatedUser, authenticatedUserError } from "@/lib/auth/requireUser";
@@ -740,7 +740,7 @@ export async function POST(request: Request) {
       return NextResponse.json(createDemoResult(body, "selected"));
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = aiConfigured();
 
     if (!apiKey) {
       return NextResponse.json(
@@ -753,22 +753,13 @@ export async function POST(request: Request) {
     }
 
     try {
-      const client = new OpenAI({
-        apiKey,
-      });
-
-      const completion = await client.chat.completions.create({
-        model: process.env.OPENAI_MARKING_MODEL || "gpt-4.1-mini",
+      const completion = await aiGenerate({
+        task: "marking",
         temperature: 0.1,
-        response_format: {
-          type: "json_object",
-        },
+        json: "object",
+        system:
+          "You are a careful UK Computer Science examiner. Return valid JSON only.",
         messages: [
-          {
-            role: "system",
-            content:
-              "You are a careful UK Computer Science examiner. Return valid JSON only.",
-          },
           {
             role: "user",
             content: buildPrompt(body),
@@ -776,7 +767,7 @@ export async function POST(request: Request) {
         ],
       });
 
-      const output = completion.choices[0]?.message.content;
+      const output = completion.text;
 
       if (!output) {
         throw new Error("The AI marking service returned no content.");
@@ -817,3 +808,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;

@@ -1,6 +1,6 @@
 
 
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 import { NextResponse } from "next/server";
 
 import { adminAuth, adminDb } from "@/lib/firebaseAdmin";
@@ -602,7 +602,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = aiConfigured();
 
     if (!apiKey) {
       return noStore(
@@ -615,23 +615,13 @@ export async function POST(request: Request) {
     }
 
     try {
-      const client = new OpenAI({ apiKey });
-
-      const completion = await client.chat.completions.create({
-        model:
-          process.env.OPENAI_STUDENT_TUTOR_MODEL ||
-          process.env.OPENAI_ASSISTANT_MODEL ||
-          "gpt-4.1-mini",
+      const completion = await aiGenerate({
+        task: "tutor",
         temperature: 0.25,
-        response_format: {
-          type: "json_object",
-        },
+        json: "object",
+        system:
+          "You are the CS Master Student Tutor. Follow assessment-integrity boundaries and return valid JSON only.",
         messages: [
-          {
-            role: "system",
-            content:
-              "You are the CS Master Student Tutor. Follow assessment-integrity boundaries and return valid JSON only.",
-          },
           {
             role: "user",
             content: prompt(body),
@@ -639,7 +629,7 @@ export async function POST(request: Request) {
         ],
       });
 
-      const text = completion.choices[0]?.message.content;
+      const text = completion.text;
 
       if (!text) {
         throw new Error("No tutor response.");
@@ -684,3 +674,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;

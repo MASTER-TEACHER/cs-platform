@@ -1,4 +1,4 @@
-import OpenAI from "openai";
+import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
 import { NextResponse } from "next/server";
 
 type QuizDifficulty = "foundation" | "standard" | "higher";
@@ -122,13 +122,13 @@ export async function POST(request: Request) {
       );
     }
 
-    const apiKey = process.env.OPENAI_API_KEY;
+    const apiKey = aiConfigured();
 
     if (!apiKey) {
       return NextResponse.json(
         {
           error:
-            "Live AI generation is not configured. Use Generate Demo Quiz or add OPENAI_API_KEY to .env.local.",
+            "Live AI generation is not configured. Use Generate Demo Quiz, or add ANTHROPIC_API_KEY or OPENAI_API_KEY.",
           errorCode: "api_key_missing",
           demoAvailable: true,
         },
@@ -146,14 +146,11 @@ export async function POST(request: Request) {
 
     const topicId = createTopicId(topic);
 
-    const openai = new OpenAI({
-      apiKey,
-    });
 
-    const response = await openai.responses.create({
-      model: "gpt-5.6",
+    const response = await aiGenerate({
+      task: "quiz",
 
-      instructions: [
+      system: [
         isIMedia
           ? "You are an expert UK OCR Cambridge National Creative iMedia J834 teacher and assessment writer. Focus only on Creative iMedia, not Computer Science."
           : "You are an expert UK Computer Science teacher and assessment writer.",
@@ -168,20 +165,17 @@ export async function POST(request: Request) {
         "Return only data matching the supplied JSON schema.",
       ].join(" "),
 
-      input: [
+      messages: [{ role: "user", content: [
         `Create a ${questionCount}-question ${isIMedia ? "OCR Creative iMedia J834" : "Computer Science"} quiz.`,
         `Qualification: ${qualification}.`,
         `Exam board: ${examBoard}.`,
         `Topic: ${topic}.`,
         `Difficulty: ${difficulty}.`,
         "Cover a sensible range of knowledge, understanding and application.",
-      ].join("\n"),
+      ].join("\n") }],
 
-      text: {
-        format: {
-          type: "json_schema",
-          name: "generated_quiz",
-          strict: true,
+      json: {
+        name: "generated_quiz",
 
           schema: {
             type: "object",
@@ -245,11 +239,10 @@ export async function POST(request: Request) {
 
             required: ["title", "description", "estimatedTime", "questions"],
           },
-        },
       },
     });
 
-    if (!response.output_text) {
+    if (!response.text) {
       return NextResponse.json(
         {
           error:
@@ -263,7 +256,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const parsed = JSON.parse(response.output_text) as {
+    const parsed = JSON.parse(response.text) as {
       title: string;
       description: string;
       estimatedTime: string;
@@ -331,7 +324,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "The OpenAI API account currently has no available quota. Use Generate Demo Quiz to continue testing without API credits.",
+            "The AI account has run out of credit. Use Generate Demo Quiz to continue testing without API credits.",
           errorCode: "quota_exceeded",
           demoAvailable: true,
         },
@@ -347,7 +340,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "The OpenAI API key was rejected. Check OPENAI_API_KEY and restart the server.",
+            "The AI API key was rejected. Check ANTHROPIC_API_KEY / OPENAI_API_KEY in Vercel.",
           errorCode: "invalid_api_key",
           demoAvailable: true,
         },
@@ -384,3 +377,6 @@ export async function POST(request: Request) {
     );
   }
 }
+
+// Claude or OpenAI can take a minute or two for long outputs.
+export const maxDuration = 300;
