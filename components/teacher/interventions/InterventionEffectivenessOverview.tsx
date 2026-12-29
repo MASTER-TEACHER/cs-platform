@@ -18,7 +18,7 @@ import {
   buildInterventionEffectivenessSummary,
   type InterventionEffectivenessSource,
 } from "@/services/analytics/interventionEffectivenessService";
-import { getInterventionImpact } from "@/services/analytics/interventionImpactService";
+import { captureInterventionBaseline, getInterventionImpact } from "@/services/analytics/interventionImpactService";
 import type {
   InterventionEffectivenessItem,
   InterventionEffectivenessStatus,
@@ -123,6 +123,45 @@ export default function InterventionEffectivenessOverview({
     [items],
   );
 
+  // Record a baseline for every intervention that has none, a few at a time.
+  const [capturing, setCapturing] = useState<{ done: number; total: number; failed: number } | null>(null);
+  const [captureMessage, setCaptureMessage] = useState("");
+
+  const captureAllBaselines = useCallback(async () => {
+    const missing = items.filter((item) => item.effectivenessStatus === "baseline_needed");
+    if (!missing.length) return;
+    let done = 0;
+    let failed = 0;
+    setCaptureMessage("");
+    setCapturing({ done, total: missing.length, failed });
+    const queue = [...missing];
+    const worker = async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        try {
+          await captureInterventionBaseline({
+            interventionId: item.interventionId,
+            teacherId,
+            studentId: item.studentId,
+            topic: item.topic,
+          });
+        } catch (caughtError) {
+          failed += 1;
+          console.error(`Baseline not recorded for ${item.interventionId}:`, caughtError);
+        }
+        done += 1;
+        setCapturing({ done, total: missing.length, failed });
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, missing.length) }, worker));
+    setCapturing(null);
+    setCaptureMessage(
+      failed
+        ? `Baselines recorded for ${missing.length - failed} of ${missing.length}. ${failed} could not be recorded; try again or open those interventions.`
+        : `Baselines recorded for all ${missing.length} interventions.`,
+    );
+    await load();
+  }, [items, teacherId, load]);
+
   return (
     <Card className="overflow-hidden rounded-3xl border border-teal-200 p-0">
       <div className="bg-gradient-to-r from-slate-950 via-teal-950 to-emerald-900 p-6 text-white">
@@ -218,14 +257,32 @@ export default function InterventionEffectivenessOverview({
             />
           </div>
 
+          {captureMessage && (
+            <div className="mx-6 mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-bold text-emerald-900" role="status">
+              {captureMessage}
+            </div>
+          )}
+
           {summary.baselineNeeded > 0 && (
-            <div className="mx-6 mb-6 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              <span className="font-black">
-                {summary.baselineNeeded} intervention
-                {summary.baselineNeeded === 1 ? "" : "s"} need a baseline.
-              </span>{" "}
-              Effectiveness cannot be judged reliably until a before-intervention
-              comparison point exists.
+            <div className="mx-6 mb-6 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 md:flex-row md:items-center md:justify-between">
+              <p>
+                <span className="font-black">
+                  {summary.baselineNeeded} intervention
+                  {summary.baselineNeeded === 1 ? "" : "s"} need a baseline.
+                </span>{" "}
+                A baseline records each student&apos;s grade, mastery and completed work today, so later work can show whether the
+                intervention is helping.
+              </p>
+              <button
+                type="button"
+                onClick={() => void captureAllBaselines()}
+                disabled={Boolean(capturing) || loading}
+                className="shrink-0 rounded-xl bg-amber-600 px-4 py-2 font-black text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                {capturing
+                  ? `Recording ${capturing.done} of ${capturing.total}…`
+                  : `Record all ${summary.baselineNeeded} baselines`}
+              </button>
             </div>
           )}
 

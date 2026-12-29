@@ -12,6 +12,7 @@ import type { MatchableLesson } from "@/lib/lessons/match";
 import type { ReleasedMock } from "@/lib/analytics/mockEvidence";
 import { fetchTeacherReleasedMocks } from "@/services/analytics/mockResultsClient";
 import { createTailoredIntervention, getTeacherInterventionKeys } from "@/services/interventionService";
+import { captureInterventionBaseline } from "@/services/analytics/interventionImpactService";
 
 const STEP_ICON: Record<string, string> = { lesson: "📘", quiz: "⚡", exam: "📝", review: "✅" };
 const PRIORITY_STYLE: Record<string, string> = {
@@ -91,6 +92,12 @@ export default function TailoredInterventionsModal({
         });
         if (id) {
           outcome.created++;
+          // Record where the student is now, so the Interventions page can measure improvement.
+          try {
+            await captureInterventionBaseline({ interventionId: id, teacherId, studentId: plan.studentId, topic: item.topic });
+          } catch (baselineError) {
+            console.error("Intervention created but its baseline was not recorded:", baselineError);
+          }
           existing.push({ studentId: plan.studentId, topic: item.topic, status: "active" });
         } else outcome.duplicates++;
       } catch {
