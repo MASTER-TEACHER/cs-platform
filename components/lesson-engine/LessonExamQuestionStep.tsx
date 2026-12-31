@@ -6,6 +6,7 @@ import toast from "react-hot-toast";
 import ReadAloudButton from "@/components/audio/ReadAloudButton";
 import type { ExamQuestion } from "@/types/curriculum";
 import type { LessonExamMarkingResult } from "@/types/interactiveLesson";
+import { authJsonHeaders } from "@/lib/auth/authHeaders";
 
 type Props = {
   topic: string;
@@ -39,9 +40,7 @@ export default function LessonExamQuestionStep({
 
       const apiResponse = await fetch("/api/ai/mark-lesson-question", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({
           topic,
           lessonTitle,

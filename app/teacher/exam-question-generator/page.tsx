@@ -19,6 +19,7 @@ import type {
   GenerateExamQuestionsResponse,
   GeneratedExamQuestionSet,
 } from "@/types/examQuestion";
+import { authJsonHeaders } from "@/lib/auth/authHeaders";
 
 function normaliseDifficulty(value: string | null): ExamQuestionDifficulty {
   if (value === "foundation" || value === "higher") {
@@ -159,9 +160,7 @@ export default function ExamQuestionGeneratorPage() {
     try {
       const response = await fetch("/api/ai/generate-exam-questions", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({
           ...settings,
           useDemo,

@@ -28,6 +28,7 @@ import {
   GeneratedTeachingResource,
   saveTeacherResource,
 } from "@/services/teacherResourceService";
+import { authJsonHeaders } from "@/lib/auth/authHeaders";
 
 export type ResourceBuilderInitialValues = {
   topic?: string;
@@ -684,9 +685,7 @@ export default function ResourceBuilderForm({
     try {
       const response = await fetch("/api/teacher/assistant", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await authJsonHeaders(),
         signal: controller.signal,
         body: JSON.stringify({
           resourceType: resolvedResourceType,

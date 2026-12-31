@@ -2,6 +2,7 @@ import type {
   AssistantApiResponse,
   SendAssistantMessageInput,
 } from "@/types/assistant";
+import { authJsonHeaders } from "@/lib/auth/authHeaders";
 
 export async function sendAssistantMessage({
   message,
@@ -18,9 +19,7 @@ export async function sendAssistantMessage({
   const response = await fetch("/api/ai/chat", {
     method: "POST",
 
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: await authJsonHeaders(),
 
     body: JSON.stringify({
       message: cleanedMessage,

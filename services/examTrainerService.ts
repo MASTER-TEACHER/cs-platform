@@ -8,6 +8,7 @@ import type {
   ExamTrainerQuestion,
   ExamTrainerReport,
 } from "@/types/examTrainer";
+import { authJsonHeaders } from "@/lib/auth/authHeaders";
 
 function normalise(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
@@ -87,9 +88,7 @@ async function markWrittenAnswer(
 ): Promise<ExamTrainerMarkedAnswer> {
   const apiResponse = await fetch("/api/ai/mark-lesson-question", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: await authJsonHeaders(),
     body: JSON.stringify({
       topic: question.topic,
       lessonTitle: "Exam Question Trainer",

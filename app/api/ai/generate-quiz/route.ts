@@ -1,4 +1,5 @@
 import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
+import { requireAiUser, startAiUsage } from "@/lib/ai/guard";
 import { NextResponse } from "next/server";
 
 type QuizDifficulty = "foundation" | "standard" | "higher";
@@ -106,6 +107,10 @@ function isQuotaError(error: unknown): boolean {
 
 export async function POST(request: Request) {
   try {
+    // Signed-in users only (teachers): stops strangers spending the AI credit.
+    const actor = await requireAiUser(request, ["teacher", "admin"]);
+    if (actor instanceof NextResponse) return actor;
+
     const body: unknown = await request.json();
 
     if (!isValidRequest(body)) {
@@ -146,6 +151,10 @@ export async function POST(request: Request) {
 
     const topicId = createTopicId(topic);
 
+
+    // Daily limit and monthly AI allowance for this person.
+    const blocked = await startAiUsage(actor, "quiz");
+    if (blocked) return blocked;
 
     const response = await aiGenerate({
       task: "quiz",

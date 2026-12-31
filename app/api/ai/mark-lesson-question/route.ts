@@ -1,4 +1,5 @@
 import { aiConfigured, aiGenerate } from "@/lib/ai/llm";
+import { requireAiUser, startAiUsage } from "@/lib/ai/guard";
 
 import { NextResponse } from "next/server";
 
@@ -2543,6 +2544,10 @@ export async function POST(
 ) {
 
   try {
+    // Signed-in users only: stops strangers spending the AI credit.
+    const actor = await requireAiUser(request);
+    if (actor instanceof NextResponse) return actor;
+
 
     const body =
 
@@ -2663,6 +2668,11 @@ export async function POST(
 
 
     try {
+
+      // Daily limit and monthly AI allowance for this person.
+      const blocked = await startAiUsage(actor, "markAnswer");
+      // Over the limit: keep the lesson going with the built-in offline marker.
+      if (blocked) return NextResponse.json(demoResult(body, "rate_limit"));
 
       const completion = await aiGenerate({
         task: "marking",

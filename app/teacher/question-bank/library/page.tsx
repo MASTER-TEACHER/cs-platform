@@ -23,6 +23,7 @@ import type {
   ExamQuestionCommandWord,
   GeneratedExamQuestionSet,
 } from "@/types/examQuestion";
+import { authJsonHeaders } from "@/lib/auth/authHeaders";
 
 type GeneratedResponse = {
   questionSet?: GeneratedExamQuestionSet;
@@ -245,7 +246,7 @@ export default function IndependentQuestionLibraryPage() {
         "/api/ai/generate-exam-questions",
         {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: await authJsonHeaders(),
           body: JSON.stringify({
             topic,
             qualification: "GCSE",

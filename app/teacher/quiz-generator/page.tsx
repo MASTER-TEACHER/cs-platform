@@ -25,6 +25,7 @@ import type {
   GenerateQuizResponse,
   QuizGeneratorSettings,
 } from "@/types/generatedQuiz";
+import { authJsonHeaders } from "@/lib/auth/authHeaders";
 
 const initialSettings: QuizGeneratorSettings = {
   topic: "",
@@ -340,9 +341,7 @@ export default function QuizGeneratorPage() {
     try {
       const response = await fetch("/api/ai/generate-quiz", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
+        headers: await authJsonHeaders(),
         body: JSON.stringify({
           topic: settings.topic.trim(),
           qualification: settings.qualification,
